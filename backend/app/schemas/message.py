@@ -4,6 +4,7 @@ from datetime import datetime
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from app.core.config import settings
+from app.core.timeutils import to_naive_utc
 from app.schemas.auth import decode_canonical_base64, validate_username
 
 
@@ -24,6 +25,15 @@ class MessageCreateRequest(BaseModel):
     client_ts: datetime = Field(
         validation_alias=AliasChoices("client_ts", "clientTs")
     )
+
+    @field_validator("client_ts")
+    @classmethod
+    def check_client_ts(cls, value: datetime) -> datetime:
+        try:
+            to_naive_utc(value)
+        except OverflowError as exc:
+            raise ValueError("client_ts is out of range") from exc
+        return value
 
     @field_validator("recipient")
     @classmethod

@@ -6,6 +6,19 @@ All notable changes to Parley are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A half-written message no longer follows you into another conversation.
+- Opening a username that does not exist no longer creates an empty
+  conversation.
+- A conversation's error message clears once the conversation loads.
+- Messages hidden by a key change are re-read even when the key is accepted
+  while a sync is running.
+- Two identical sends arriving together return the original message instead of
+  a server error.
+- Out-of-range timestamps and cursors are rejected instead of causing a server
+  error.
+
 ### Added
 
 - Read-only recon of the Jotter reference project, including exact key

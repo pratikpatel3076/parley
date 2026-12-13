@@ -205,6 +205,8 @@ export class MessageEngine {
 
   private inboxCursor: string | null | undefined
   private sentCursor: string | null | undefined
+  /** Bumped when history must be re-read, so a pass in flight cannot undo it. */
+  private historyEpoch = 0
   private readonly pendingSends = new Map<string, OutgoingPayload>()
   private readonly pendingAcks = new Set<string>()
   private readonly ackedIds = new Set<string>()
@@ -396,11 +398,12 @@ export class MessageEngine {
 
   /**
    * Load a conversation and refresh the peer's pinned key and safety number.
-   * A key change is stored as a block rather than silently accepted.
+   * A key change is stored as a block rather than silently accepted. Throws
+   * `ApiError(404)` without creating a conversation for an unknown username.
    */
   async openConversation(peer: string): Promise<void> {
-    this.store().ensureConversation(peer)
     if (!this.deps.isUnlocked()) {
+      this.store().ensureConversation(peer)
       return
     }
 
@@ -408,9 +411,17 @@ export class MessageEngine {
     try {
       await this.resolvePeerKeyFresh(peer, generation)
     } catch (error) {
-      if (this.isCurrent(generation)) {
-        this.store().setConversationError(peer, describeError(error))
+      if (!this.isCurrent(generation)) {
+        return
       }
+      if (
+        error instanceof ApiError &&
+        error.status === 404 &&
+        this.store().conversations[peer] === undefined
+      ) {
+        throw error
+      }
+      this.store().setConversationError(peer, describeError(error))
     }
   }
 
@@ -438,9 +449,12 @@ export class MessageEngine {
 
     // Re-read history so rows that were hidden while blocked can decrypt with
     // the newly accepted key. Deduplication keeps already-visible rows stable.
+    this.historyEpoch += 1
     this.inboxCursor = undefined
     this.sentCursor = undefined
     if (this.running) {
+      // A pass already in flight started from the old cursors.
+      await this.syncPromise
       await this.syncNow()
     }
   }
@@ -567,6 +581,7 @@ export class MessageEngine {
     const identity = this.deps.getIdentity()
     const secretKey = this.deps.getSecretKey()
     const keyCache = new Map<string, string | null>()
+    const epoch = this.historyEpoch
 
     for (const id of [...this.pendingAcks]) {
       if (!this.isCurrent(generation)) {
@@ -596,7 +611,7 @@ export class MessageEngine {
         return
       }
     }
-    if (inbox.nextCursor !== null) {
+    if (epoch === this.historyEpoch && inbox.nextCursor !== null) {
       this.inboxCursor = inbox.nextCursor
     }
 
@@ -621,7 +636,7 @@ export class MessageEngine {
         return
       }
     }
-    if (sent.nextCursor !== null) {
+    if (epoch === this.historyEpoch && sent.nextCursor !== null) {
       this.sentCursor = sent.nextCursor
     }
   }
@@ -849,6 +864,7 @@ export class MessageEngine {
         throw new VaultLockedError()
       }
       this.store().setBlocked(peer, null)
+      this.store().setConversationError(peer, null)
       this.store().setPeerSecurity(peer, {
         peerKey: contact.publicKey,
         safetyNumber: safety,

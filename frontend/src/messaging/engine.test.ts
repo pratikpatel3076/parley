@@ -687,6 +687,61 @@ describe('key changes', () => {
     )
   })
 
+  it('re-reads hidden messages even if the key is accepted mid-sync', async () => {
+    const harness = await createHarness()
+    await pinOrCheckContact(harness.owner, harness.peer, harness.bob.publicKey)
+    harness.server.keys.set(harness.peer, harness.carol.publicKey)
+    harness.server.inbox = [
+      await makeRow({
+        from: harness.carol,
+        to: harness.alice,
+        sender: harness.peer,
+        recipient: harness.owner,
+        body: 'new key',
+      }),
+    ]
+    await harness.engine.start()
+
+    const gate = deferred()
+    harness.server.inboxGate = gate.promise
+    const inFlight = harness.engine.syncNow()
+    const accepted = harness.engine.acknowledgePeerKeyChange(harness.peer)
+    // Let the stalled pass finish only after the acceptance has reset history.
+    await vi.waitFor(() => {
+      expect(conversation(harness.peer)?.blocked).toBeNull()
+    })
+    gate.resolve()
+    await Promise.all([inFlight, accepted])
+
+    expect(conversation(harness.peer)?.items).toContainEqual(
+      expect.objectContaining({ kind: 'message', body: 'new key' }),
+    )
+  })
+
+  it('does not keep a conversation for a username that does not exist', async () => {
+    const harness = await createHarness()
+    await harness.engine.start()
+
+    await expect(
+      harness.engine.openConversation('nobody_here'),
+    ).rejects.toMatchObject({ status: 404 })
+    expect(conversation('nobody_here')).toBeUndefined()
+  })
+
+  it('clears an open error once the conversation loads', async () => {
+    const harness = await createHarness()
+    await harness.engine.start()
+    harness.server.keys.delete(harness.peer)
+    useMessagingStore.getState().ensureConversation(harness.peer)
+    await harness.engine.openConversation(harness.peer)
+    expect(conversation(harness.peer)?.lastError).toBeTruthy()
+
+    harness.server.keys.set(harness.peer, harness.bob.publicKey)
+    await harness.engine.openConversation(harness.peer)
+
+    expect(conversation(harness.peer)?.lastError).toBeNull()
+  })
+
   it('refreshes the safety number when a conversation opens', async () => {
     const harness = await createHarness()
     await harness.engine.start()

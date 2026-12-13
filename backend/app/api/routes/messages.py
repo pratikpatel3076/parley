@@ -40,7 +40,7 @@ def _decode_cursor(cursor: str) -> tuple[datetime, str]:
         if created_at.tzinfo is not None:
             created_at = to_naive_utc(created_at)
         message_id = str(uuid.UUID(message_id))
-    except (ValueError, UnicodeDecodeError, binascii.Error):
+    except (ValueError, OverflowError, UnicodeDecodeError, binascii.Error):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid cursor",
@@ -175,6 +175,8 @@ async def send_message(
         ciphertext=ciphertext,
         client_ts=to_naive_utc(payload.client_ts),
     )
+    # Rollback expires loaded rows, so keep the ids needed after it.
+    sender_id, recipient_id = context.user.id, recipient.id
     db.add(message)
     try:
         await db.flush()
@@ -185,7 +187,7 @@ async def send_message(
         await db.rollback()
         existing = await db.scalar(
             select(Message).where(
-                Message.sender_id == context.user.id,
+                Message.sender_id == sender_id,
                 Message.client_message_id == payload.client_message_id,
             )
         )
@@ -193,7 +195,7 @@ async def send_message(
             raise
         return _replay_or_conflict(
             existing,
-            recipient_id=recipient.id,
+            recipient_id=recipient_id,
             nonce=nonce,
             ciphertext=ciphertext,
             response=response,
