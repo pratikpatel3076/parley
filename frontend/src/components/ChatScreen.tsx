@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 
-import { logout } from '../api/client'
+import { ApiError, logout } from '../api/client'
 import { USERNAME_PATTERN } from '../crypto/constants'
 import { getMessageEngine } from '../messaging/engine'
 import { useMessagingStore } from '../messaging/store'
@@ -60,7 +60,16 @@ export function ChatScreen({ username }: ChatScreenProps) {
       return
     }
     setNewError(null)
-    await engine.openConversation(peer)
+    try {
+      await engine.openConversation(peer)
+    } catch (error) {
+      setNewError(
+        error instanceof ApiError && error.status === 404
+          ? 'That username does not exist.'
+          : 'Could not open that conversation.',
+      )
+      return
+    }
     setSelected(peer)
     setPeerInput('')
   }
@@ -172,6 +181,9 @@ export function ChatScreen({ username }: ChatScreenProps) {
       <section className="min-h-0 flex-1 md:h-screen">
         {conversation !== undefined ? (
           <ConversationView
+            // Remount per peer so a draft or open dialog never follows the
+            // user into another conversation.
+            key={conversation.peer}
             conversation={conversation}
             username={username}
             myPublicKey={publicKey ?? ''}
