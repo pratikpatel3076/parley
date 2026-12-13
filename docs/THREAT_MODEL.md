@@ -64,10 +64,10 @@ Everything else is explicitly out of scope or a known limitation.
 
 - **Capabilities:** runs the documented code, stores the database, serves the
   client, and can inspect everything it receives and stores.
-- **Can see:** usernames, public keys, auth salts, bcrypt hashes of
-  `authSecret`, sender/recipient ids, timestamps, ciphertext sizes, nonces,
-  ciphertext, IP addresses, user agents, session metadata, polling patterns,
-  and error/rate-limit events.
+- **Can see:** usernames (from which the public `authSecret` salt is derived),
+  public keys, bcrypt hashes of `authSecret`, sender/recipient ids, timestamps,
+  ciphertext sizes, nonces, ciphertext, IP addresses, user agents, session
+  metadata, polling patterns, and error/rate-limit events.
 - **Cannot see:** message plaintext, private keys, `wrapKey`, the raw password,
   or the preimage of `authSecret`. It cannot decrypt a stored message with its
   database alone.
