@@ -2,6 +2,7 @@ import base64
 from uuid import uuid1, uuid4
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from support import (
     TEST_DB,
@@ -433,3 +434,43 @@ def test_database_never_stores_raw_password_or_auth_secret(client) -> None:
     assert raw_auth_secret not in database_bytes
     # The opaque ciphertext itself is stored verbatim.
     assert ciphertext_marker in database_bytes
+
+
+def test_concurrent_duplicate_send_returns_the_original(client, monkeypatch) -> None:
+    alice = _register(client)
+    bob = _register(client)
+    _as(client, alice)
+    payload = message_payload(bob["username"])
+    first = client.post("/api/v1/messages", json=payload, headers=auth_headers())
+    assert first.status_code == 201
+
+    # Hide the existing row from the first lookup, as when two identical
+    # requests both miss it and one loses on the unique constraint.
+    original = AsyncSession.scalar
+    hidden = []
+
+    async def scalar(self, statement, *args, **kwargs):
+        if not hidden and "FROM messages" in str(statement):
+            hidden.append(True)
+            return None
+        return await original(self, statement, *args, **kwargs)
+
+    monkeypatch.setattr(AsyncSession, "scalar", scalar)
+    retry = client.post("/api/v1/messages", json=payload, headers=auth_headers())
+
+    assert retry.status_code == 200
+    assert retry.json() == first.json()
+
+
+def test_out_of_range_timestamps_are_rejected_not_crashed(client) -> None:
+    _register(client)
+    bob = _register(client)
+
+    sent = _send(client, bob["username"], client_ts="0001-01-01T00:00:00+01:00")
+    assert sent.status_code == 422
+
+    cursor = base64.urlsafe_b64encode(
+        f"0001-01-01T00:00:00+01:00|{uuid4()}".encode()
+    ).decode().rstrip("=")
+    page = client.get(f"/api/v1/messages/inbox?after={cursor}")
+    assert page.status_code == 400

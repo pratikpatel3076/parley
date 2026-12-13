@@ -348,6 +348,11 @@ instead of creating a second row; a reused id with a different payload returns
 `409`; a concurrent insert that loses the unique constraint re-reads the winner
 and applies the same rule. Different senders may reuse the same id.
 
+**Later correction.** The concurrent-insert branch was untested and returned
+`500`, because it read ORM attributes after the rollback had expired them. It
+now keeps the ids beforehand, covered by
+`test_concurrent_duplicate_send_returns_the_original`.
+
 **Commit.** `56accbe` (`feat(backend): idempotent message send via
 client_message_id`).
 

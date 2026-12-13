@@ -7,6 +7,7 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from '../api/client'
 import type { Conversation, OutgoingPayload } from '../messaging/store'
 import { useMessagingStore } from '../messaging/store'
 import { ChatScreen } from './ChatScreen'
@@ -182,6 +183,34 @@ describe('ChatScreen', () => {
       await screen.findByText('This message could not be retried.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+  })
+
+  it('never carries a half-written message into another conversation', () => {
+    setConversations(conversation('bob'), conversation('carol'))
+    render(<ChatScreen username={USERNAME} />)
+
+    fireEvent.change(screen.getByLabelText('Message'), {
+      target: { value: 'only for bob' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /^carol/ }))
+
+    expect(screen.getByRole('heading', { name: 'carol' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toHaveValue('')
+  })
+
+  it('says so when the username does not exist', async () => {
+    engine.openConversation.mockRejectedValue(new ApiError(404, 'User not found'))
+    render(<ChatScreen username={USERNAME} />)
+
+    fireEvent.change(screen.getByLabelText('Open a conversation'), {
+      target: { value: 'nobody' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+
+    expect(
+      await screen.findByText('That username does not exist.'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Open a conversation')).toHaveValue('nobody')
   })
 
   it('opens a conversation by username', async () => {
