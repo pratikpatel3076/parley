@@ -931,8 +931,10 @@ above. They are explicit because the code must not claim more than it does.
   process, reset on restart, and are not shared across processes. This matches
   the design note in section 10 and is not a distributed guarantee.
 - **Refresh reuse handling.** Refresh rotation marks the old session revoked and
-  creates a new row. Presenting a revoked refresh token revokes every session for
-  that user before returning `401`, as a theft signal.
+  creates a new row. Only a `rotated` token replayed after
+  `REFRESH_REUSE_GRACE_SECONDS` is treated as theft and revokes every session for
+  that user before returning `401`; other revoked, expired, or unknown tokens get
+  `401` without touching other sessions. The full rules are in section 5.3.
 - **Timestamps.** `client_ts` is normalized to UTC when stored; message ordering
   uses the server's `created_at`, never `client_ts`.
 - **No local message cache.** Decrypted messages, cursors, and pending send
