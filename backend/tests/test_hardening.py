@@ -9,7 +9,9 @@ from support import (
     auth_cookies,
     auth_headers,
     b64,
+    bearer,
     message_payload,
+    native_token_for,
     random_b64,
     register,
     use_auth,
@@ -160,23 +162,39 @@ def test_secrets_bodies_and_auth_headers_are_not_logged(client, caplog) -> None:
     bob_response, bob, _, _ = register(client)
     assert bob_response.status_code == 201
 
+    # A browser send: cookies, Origin, and a secret-looking extra header.
     use_auth(client, alice_access, alice_refresh)
     payload = message_payload(bob, marker=ciphertext_marker)
     sent = client.post(
         "/api/v1/messages",
         json=payload,
-        headers={
-            **auth_headers(),
-            "Authorization": f"Bearer {authorization_marker}",
-            "X-Password": password_marker,
-        },
+        headers={**auth_headers(), "X-Password": password_marker},
     )
     assert sent.status_code == 201
+
+    # A native send: a real Bearer token for the same session, no cookies.
+    native_token = native_token_for(alice_access)
+    client.cookies.clear()
+    native_payload = message_payload(bob, marker=body_marker.encode("ascii"))
+    native_sent = client.post(
+        "/api/v1/messages", json=native_payload, headers=bearer(native_token)
+    )
+    assert native_sent.status_code == 201
+
+    # A rejected Bearer token takes the 401 path; it must not be logged either.
+    rejected = client.post(
+        "/api/v1/messages",
+        json=message_payload(bob),
+        headers={"Authorization": f"Bearer {authorization_marker}"},
+    )
+    assert rejected.status_code == 401
 
     combined_logs = caplog.text
     assert auth_secret not in combined_logs
     assert payload["ciphertext"] not in combined_logs
     assert ciphertext_marker.decode("ascii") not in combined_logs
+    assert native_payload["ciphertext"] not in combined_logs
     assert body_marker not in combined_logs
+    assert native_token not in combined_logs
     assert authorization_marker not in combined_logs
     assert password_marker not in combined_logs

@@ -157,7 +157,8 @@ Server behavior:
    value.
 4. Store `publicKey`. Do not store an auth salt, `wrapSalt`, `wrapKey`,
    `secretKey`, or any wrapped private-key record.
-5. Create a session (section 5) and set the auth cookies.
+5. Create a session (section 5) and set the auth cookies. The native endpoint
+   returns tokens in the body instead (section 5.4).
 6. Return `201`:
 
 ```json
@@ -284,7 +285,8 @@ Server behavior:
    a generic `401`.
 2. bcrypt-verify the base64 text of `authSecret` against the stored hash. Do not
    hash the decoded bytes.
-3. On success, create a session and set cookies.
+3. On success, create a session and set cookies. The native endpoint returns
+   tokens in the body instead (section 5.4).
 4. Return the user object (not the wrapped key, because the server does not have
    one).
 
@@ -299,11 +301,13 @@ After a successful login the client:
 ### 5.3 Cookies and tokens
 
 - Access token: JWT HS256 signed with the server `SECRET_KEY`, 15-minute
-  lifetime, claims include `sub` (user id), `sid` (session id), `typ: "access"`,
-  `iat`, and `exp`. Every authenticated request checks that the session still
+  lifetime, claims include `sub` (user id), `sid` (session id), `typ`, `iat`,
+  and `exp`. `typ` is `"access"` for the browser cookie and `"native_access"`
+  for a native client's Bearer token (section 5.4); each transport rejects the
+  other's token. Every authenticated request checks that the session still
   exists and is neither revoked nor expired.
 - Refresh token: 32 random bytes, 30-day lifetime, stored server-side only as
-  SHA-256(token).
+  SHA-256(token). Each rotation issues a new token with a fresh 30 days.
 - Cookie names: `parley_access` and `parley_refresh`.
 - Flags: `HttpOnly`, `SameSite=Lax`, `Path=/` for access, and
   `Path=/api/v1/auth` for refresh. `Secure` is required in production; it may be
@@ -313,16 +317,35 @@ After a successful login the client:
   deleted, the server uses exactly the same `Path`, `Domain`, `SameSite`,
   `Secure`, and `HttpOnly` attributes that were used to set it; otherwise a
   browser keeps the old cookie.
-- The API accepts only cookies, not an `Authorization: Bearer` header, to keep
-  the token surface small.
-- **Origin check for state-changing requests.** Every `POST`, `PUT`, `PATCH`, and
-  `DELETE` request must carry an `Origin` header that matches one entry in the
+- **One credential per request.** The key-lookup and message endpoints need an
+  access token. The browser sends it as the `parley_access` cookie; a native
+  client sends it as `Authorization: Bearer <token>` (section 5.4). If such a
+  request carries any `Authorization` header, the server authenticates it by
+  that header alone and ignores cookies. The header must appear once and read
+  `Bearer`, one space, and a token of RFC 6750 characters; the scheme is
+  case-insensitive. Anything else, including `Basic`, gets `401` with
+  `WWW-Authenticate: Bearer`. Without an `Authorization` header the cookie is
+  used, and failures carry `WWW-Authenticate: Cookie`. A proxy that puts HTTP
+  authentication in front of the web app must therefore strip its
+  `Authorization` header before the API, or every key-lookup and message
+  request from the web app is refused.
+- **Origin check for state-changing requests.** A `POST`, `PUT`, `PATCH`, or
+  `DELETE` request that carries an `Origin` header must match one entry in the
   configured allowlist by **exact whole-origin equality** (scheme + host +
-  port). There is no prefix, suffix, substring, or wildcard matching. A missing
-  `Origin` header or the literal value `null` is rejected with `403` on every
-  state-changing endpoint, including logout. Non-browser clients must therefore
-  send an explicit `Origin` header. This, plus `SameSite=Lax`, is the CSRF
-  defense. A dedicated origin (not a shared subdomain) is required.
+  port). There is no prefix, suffix, substring, or wildcard matching, and the
+  literal value `null` never matches. A request **without** `Origin` passes
+  only if it cannot use the browser's cookies: it targets one of the four
+  native auth endpoints (exact path, section 5.4), which neither read nor set
+  cookies, or it carries a well-formed Bearer header and its path does not
+  start with `/api/v1/auth`. Paths are compared as the router matches them,
+  without any `root_path` the server runs under. Every other request without
+  `Origin` is rejected with `403`, including the cookie register, login,
+  refresh, and logout. This, plus `SameSite=Lax`, is the CSRF defense. A
+  cross-site page cannot get past it: a request with `Origin` must match the
+  allowlist, and one without can only be a native auth call or a Bearer call.
+  Neither uses cookies, and a page cannot send a cross-origin `Authorization`
+  header because the CORS policy does not allow it. A dedicated origin (not a
+  shared subdomain) is required.
 - `POST /api/v1/auth/refresh` rotates the refresh token. Rotation is atomic and
   single-use: the server flips the presented session with a conditional update
   (`... WHERE id = :id AND revoked = 0`) and creates the replacement in the same
@@ -362,6 +385,58 @@ After a successful login the client:
 Passwords cannot be changed in the MVP. A password change would require
 re-deriving both secrets and re-wrapping the local key; a reset cannot restore
 history because the server has no copy of the key. See section 14.
+
+### 5.4 Native clients
+
+A native app cannot rely on a browser's cookie jar, so it signs in through four
+endpoints that return tokens in the response body. They use the same accounts,
+the same `sessions` table, and the same rules as the cookie endpoints, and none
+of them reads or sets a cookie.
+
+| Method | Path | Body | Success |
+|---|---|---|---|
+| `POST` | `/api/v1/auth/native/register` | as `/api/v1/auth/register` | `201`: `user` plus a token pair |
+| `POST` | `/api/v1/auth/native/login` | as `/api/v1/auth/login` | `200`: `user` plus a token pair |
+| `POST` | `/api/v1/auth/native/refresh` | `{"refresh_token": "..."}` | `200`: a new token pair |
+| `POST` | `/api/v1/auth/native/logout` | optional `{"refresh_token": "..."}` | `200`: `{"status": "ok"}` |
+
+A token pair is:
+
+```json
+{
+  "access_token": "<JWT with typ native_access>",
+  "refresh_token": "<opaque refresh token>",
+  "token_type": "bearer",
+  "expires_in": 900
+}
+```
+
+- `expires_in` is the access-token lifetime in seconds
+  (`ACCESS_TOKEN_EXPIRE_MINUTES` × 60).
+- Every other authenticated endpoint takes the access token as
+  `Authorization: Bearer <token>`.
+- `/native/register` and `/native/login` count against the same rate-limit
+  buckets as `/register` and `/login`, so switching endpoints buys no extra
+  attempts. Their errors match the cookie endpoints: `409` for a taken
+  username and a uniform `401` `{"detail": "Invalid credentials"}` for a bad
+  login.
+- `/native/refresh` applies the rotation and reuse rules of section 5.3: single
+  use, the same grace window, and revocation of every session of the user when
+  a rotated token is replayed after the window. Browser and native sessions are
+  rows in the same table, so that revocation covers both. Every rejection is
+  `401` `{"detail": "Invalid refresh token"}` without `Set-Cookie`.
+  `refresh_token` must be a string of 1 to 128 characters, otherwise `422`.
+  The app should refresh single-flight, for the reasons given in section 5.3.
+- `/native/logout` revokes the session named by a valid
+  `Authorization: Bearer` access token and the session named by a valid
+  `refresh_token`, each on its own. It returns `200` whether either credential
+  is missing, invalid, or valid, and never revokes other sessions.
+- Without an `Origin` header the four paths pass the Origin check by exact path
+  match. With one, it must be on the allowlist like any other request.
+- The client keeps both tokens in memory only. They are bearer credentials. A
+  refresh token works once, but each refresh returns a new one valid for
+  another 30 days, so whoever holds the current refresh token stays signed in
+  until the session is revoked or a refresh token goes unused for 30 days.
 
 ## 6. Public-key lookup and trust-on-first-use pinning
 
@@ -716,13 +791,19 @@ returns `404`. The operation is idempotent and returns the message id and
 | `POST` | `/api/v1/auth/login` | No | Verify `authSecret` and create session |
 | `POST` | `/api/v1/auth/refresh` | Refresh cookie | Rotate refresh token |
 | `POST` | `/api/v1/auth/logout` | Optional access/refresh cookie | Revoke known sessions and clear cookies (idempotent) |
-| `GET` | `/api/v1/users/{username}/key` | Access cookie | Public key lookup |
-| `POST` | `/api/v1/messages` | Access cookie | Store opaque ciphertext |
-| `GET` | `/api/v1/messages/inbox` | Access cookie | Inbound ciphertext, cursor paginated |
-| `GET` | `/api/v1/messages/sent` | Access cookie | Outbound ciphertext, cursor paginated |
-| `POST` | `/api/v1/messages/{id}/ack` | Access cookie | Recipient acknowledges a message |
+| `POST` | `/api/v1/auth/native/register` | No | Create account and session; tokens in the body |
+| `POST` | `/api/v1/auth/native/login` | No | Verify `authSecret` and create session; tokens in the body |
+| `POST` | `/api/v1/auth/native/refresh` | Refresh token in the body | Rotate refresh token |
+| `POST` | `/api/v1/auth/native/logout` | Optional Bearer token and refresh token | Revoke known sessions (idempotent) |
+| `GET` | `/api/v1/users/{username}/key` | Access cookie or Bearer token | Public key lookup |
+| `POST` | `/api/v1/messages` | Access cookie or Bearer token | Store opaque ciphertext |
+| `GET` | `/api/v1/messages/inbox` | Access cookie or Bearer token | Inbound ciphertext, cursor paginated |
+| `GET` | `/api/v1/messages/sent` | Access cookie or Bearer token | Outbound ciphertext, cursor paginated |
+| `POST` | `/api/v1/messages/{id}/ack` | Access cookie or Bearer token | Recipient acknowledges a message |
 
-All state-changing requests also require an allowed `Origin` header.
+State-changing requests also need an allowed `Origin` header. The native auth
+endpoints, and Bearer requests whose path does not start with `/api/v1/auth`,
+may omit it (section 5.3).
 
 All error responses use a generic body:
 
@@ -786,9 +867,9 @@ Operational requirements:
 
 - HTTPS only in production; HSTS; strict CSP; no third-party scripts on the app
   origin.
-- Do not log request bodies, cookies, `authSecret`, message contents, or
-  ciphertext in application logs. Access logs may contain IP, time, path, and
-  status.
+- Do not log request bodies, cookies, `Authorization` headers, `authSecret`,
+  message contents, or ciphertext in application logs. Access logs may contain
+  IP, time, path, and status.
 - Rate-limit registration and login. The MVP limiter is an in-process counter:
   it is per worker and resets on restart, so a multi-worker deployment needs a
   shared store. Key lookups, sends, and polls still need limits.
@@ -857,7 +938,8 @@ Before claiming the design works:
 - [ ] A changed public key blocks sending until acknowledged.
 - [ ] Both parties compute the same safety number.
 - [ ] The server cannot decrypt a message from its database alone.
-- [ ] Logs contain no auth secrets, cookies, or message bodies.
+- [ ] Logs contain no auth secrets, cookies, `Authorization` headers, or message
+      bodies.
 - [ ] Rate limits and body-size limits are enforced.
 
 ## 14. Deferred and out of scope

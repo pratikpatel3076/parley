@@ -3,7 +3,13 @@ import secrets
 from pathlib import Path
 from uuid import uuid4
 
+import jwt
+
+from app.core.config import settings
+from app.core.security import NATIVE_ACCESS_TOKEN_TYPE, create_access_token
+
 TEST_ORIGIN = "https://testserver"
+NATIVE_AUTH = "/api/v1/auth/native"
 TEST_COOKIE_DOMAIN = "testserver.local"
 TEST_DB = Path(__file__).parent / ".pytest-parley.db"
 
@@ -22,6 +28,20 @@ def make_username(prefix: str = "u") -> str:
 
 def auth_headers(origin: str = TEST_ORIGIN) -> dict[str, str]:
     return {"Origin": origin}
+
+
+def bearer(access_token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {access_token}"}
+
+
+def native_token_for(cookie_access_token: str) -> str:
+    """Mint a native access token for the session behind a cookie access token."""
+    claims = jwt.decode(
+        cookie_access_token, settings.SECRET_KEY, algorithms=["HS256"]
+    )
+    return create_access_token(
+        claims["sub"], claims["sid"], token_type=NATIVE_ACCESS_TOKEN_TYPE
+    )
 
 
 def register(
@@ -58,6 +78,44 @@ def login(
         "/api/v1/auth/login",
         json={"username": username, "authSecret": auth_secret},
         headers=auth_headers(origin),
+    )
+
+
+def native_register(
+    client,
+    *,
+    username: str | None = None,
+    auth_secret: str | None = None,
+    public_key: str | None = None,
+    headers: dict[str, str] | None = None,
+):
+    """Register through the native endpoint. Sends no Origin unless asked."""
+    username = make_username() if username is None else username
+    auth_secret = random_b64(32) if auth_secret is None else auth_secret
+    public_key = random_b64(32) if public_key is None else public_key
+    response = client.post(
+        f"{NATIVE_AUTH}/register",
+        json={
+            "username": username,
+            "authSecret": auth_secret,
+            "publicKey": public_key,
+        },
+        headers={} if headers is None else headers,
+    )
+    return response, username, auth_secret, public_key
+
+
+def native_login(
+    client,
+    username: str,
+    auth_secret: str,
+    *,
+    headers: dict[str, str] | None = None,
+):
+    return client.post(
+        f"{NATIVE_AUTH}/login",
+        json={"username": username, "authSecret": auth_secret},
+        headers={} if headers is None else headers,
     )
 
 

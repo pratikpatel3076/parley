@@ -1,10 +1,22 @@
 import base64
 import binascii
 import re
+from typing import Annotated
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 USERNAME_PATTERN = re.compile(r"^[a-z0-9_]{3,32}$")
+
+# Issued refresh tokens are 43 characters (token_urlsafe(32)). The cap only
+# bounds what an unauthenticated caller can make the server hash.
+RefreshToken = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
 
 def validate_username(value: str) -> str:
@@ -83,3 +95,11 @@ class LoginRequest(BaseModel):
     def check_auth_secret(cls, value: str) -> str:
         decode_canonical_base64(value, field="authSecret", exact_bytes=32)
         return value
+
+
+class NativeRefreshRequest(BaseModel):
+    refresh_token: RefreshToken
+
+
+class NativeLogoutRequest(BaseModel):
+    refresh_token: RefreshToken | None = None

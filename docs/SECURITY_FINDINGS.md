@@ -329,6 +329,27 @@ logout`). The middleware itself is from `62d1334`.
 `test_disallowed_origin_on_post_returns_403` and
 `test_origin_check_covers_non_auth_state_changes` came from `62d1334`.
 
+**Later change (native sign-in).** A missing `Origin` is no longer rejected
+everywhere. It passes for the four native auth endpoints (exact path) and for a
+well-formed Bearer request whose path does not start with `/api/v1/auth`;
+neither can use browser cookies. Both rules, and the `no-store` header check,
+compare the path the router matches, without any `root_path`. The header check
+used to read the path with the root path still on it, so under
+`uvicorn --root-path` auth and message responses lacked `no-store`. The cookie
+endpoints, including logout, still require an allowed `Origin`, a present
+`Origin` must still match exactly, and every test above still passes
+unchanged. New tests in `backend/tests/test_bearer_auth.py`:
+`test_only_a_well_formed_bearer_skips_the_origin_check`,
+`test_a_bearer_header_does_not_exempt_the_cookie_auth_routes`,
+`test_a_bearer_request_without_origin_never_falls_back_to_cookies`, and
+`test_bearer_with_a_disallowed_origin_is_rejected`; in
+`backend/tests/test_native_auth.py`:
+`test_origin_exemption_matches_native_paths_exactly`,
+`test_native_paths_still_reject_a_disallowed_origin`,
+`test_the_origin_exemption_lists_exactly_the_native_routes`,
+`test_native_sign_in_works_under_a_root_path`, and
+`test_a_root_path_does_not_exempt_the_cookie_auth_routes`.
+
 ---
 
 ## 9. Idempotent send via `client_message_id`
