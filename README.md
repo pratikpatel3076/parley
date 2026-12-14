@@ -109,7 +109,10 @@ ALLOWED_ORIGINS=["http://localhost:5173"]
 ```
 
 The backend rejects state-changing requests whose `Origin` is missing or not an
-exact allowlist match, so a mismatched port or host fails with `403`.
+exact allowlist match, so a mismatched port or host fails with `403`. Only
+native-app requests may omit `Origin`: the native sign-in endpoints and API
+calls that carry a Bearer token (see [docs/PROTOCOL.md](docs/PROTOCOL.md),
+section 5.3).
 
 ## Testing
 
@@ -127,8 +130,9 @@ npm test
 npm run build
 ```
 
-The backend suite covers configuration, authentication and session rotation,
-message storage, ciphertext limits, and Origin validation. The frontend suite
+The backend suite covers configuration, authentication and session rotation
+(browser cookies and native Bearer tokens), message storage, ciphertext limits,
+and Origin validation. The frontend suite
 covers crypto, storage, session, messaging, auth UI, chat UI, and safety-number
 verification.
 
@@ -211,7 +215,8 @@ Roadmap:
 - CSP and security headers, SRI with pinned builds, and reproducible builds.
 - A commit-ordered sequence number as the message cursor instead of
   `(created_at, id)`.
-- A native client to remove the web-delivery caveat.
+- A native client to remove the web-delivery caveat. The server side of native
+  sign-in is in place ([docs/PROTOCOL.md](docs/PROTOCOL.md), section 5.4).
 - Database migrations instead of `create_all`.
 - Per-user send quotas and abuse controls.
 - PostgreSQL validation; SQLite is a development default.

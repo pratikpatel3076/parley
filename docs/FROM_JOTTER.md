@@ -410,7 +410,7 @@ backend/
 - **SQLite/MySQL split → SQLite-first development.** Removes a database service from the first milestone while keeping the async SQLAlchemy API.
 - **Not all content encrypted → protocol covers messages only.** Parley does not claim zero-knowledge for fields it does not encrypt.
 - **No tests → pytest and vitest placeholders.** Every later change has a place to add a regression test.
-- **JWT/Bearer fallback → cookie-only session transport.** Fewer ways to leak a token; CSRF is handled with same-site cookies plus origin checks.
+- **JWT/Bearer fallback → cookie-only session transport.** Fewer ways to leak a token; CSRF is handled with same-site cookies plus origin checks. Later change: native clients get a separate Bearer transport (`docs/PROTOCOL.md` section 5.4). It is not a fallback: a request is authenticated by exactly one credential, and the browser stays cookie-only.
 - **Shared `SECRET_KEY` for JWT/Fernet/reset tokens → purpose-specific configuration later.** Parley's scaffold has only JWT signing, and the docs flag key separation before any other use is added.
 
 ## Dropped
@@ -423,7 +423,7 @@ backend/
 - **Notes, notebooks, tags, attachments, rich text, tasks, calendar, sharing, web clipper, PWA, and Android shell.** Not messaging features; keeping them would dilute the security review.
 - **Offline-first sync queue and conflict resolution.** A message MVP can use REST plus polling; sync conflict semantics are a separate design problem.
 - **Fernet-encrypted third-party tokens and SMTP reset email.** No third-party tokens and no email reset in the MVP.
-- **JWT in an `Authorization` header fallback.** Cookie-only keeps the token surface smaller.
+- **JWT in an `Authorization` header fallback.** Cookie-only keeps the token surface smaller. The later native Bearer transport is separate, not a fallback (see Changed).
 - **MySQL, `aiomysql`, and the MySQL init script.** SQLite is enough for development and tests; a production database decision is deferred.
 - **Hardcoded CORS origins and permissive dev defaults.** Configuration must be explicit per environment.
 - **Placeholder `SECRET_KEY` values accepted at boot.** A known placeholder is a de facto fallback secret; Parley rejects it.

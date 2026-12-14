@@ -217,6 +217,7 @@ def test_authorization_header_is_not_accepted(client) -> None:
     )
 
     assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
 
 
 def test_refresh_rotates_and_immediate_reuse_is_rejected(client) -> None:

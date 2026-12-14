@@ -40,7 +40,7 @@ Everything else is explicitly out of scope or a known limitation.
 | Contact pins / safety numbers | Client IndexedDB / user's eyes | Detect key substitution after first contact |
 | Message ciphertext + nonces | Server and recipient device | Confidential only while keys are safe |
 | Contact graph | Server (sender/recipient ids) | Metadata; reveals who talks to whom |
-| Session cookies | Browser cookie jar; hashes in server DB | Account access |
+| Session tokens | Browser cookie jar, or a native client's memory (section 3.9); refresh-token hashes in server DB | Account access |
 | Server `SECRET_KEY` | Server environment/secret store | Signs sessions; compromise allows session forgery, not message decryption |
 
 ## 3. Adversaries
@@ -50,8 +50,8 @@ Everything else is explicitly out of scope or a known limitation.
 - **Capabilities:** observes packets, TLS handshake metadata, IP addresses,
   packet sizes, and timing.
 - **Can learn:** that a client talks to the Parley server, when, how often, and
-  roughly how much data is exchanged. Without breaking TLS, no HTTP bodies or
-  cookies.
+  roughly how much data is exchanged. Without breaking TLS, no HTTP bodies,
+  cookies, or tokens.
 - **Cannot:** read message plaintext or ciphertext contents, recover keys, or
   forge messages.
 - **Mitigation:** HTTPS/TLS is required in production. TLS is not pinned; a
@@ -194,6 +194,43 @@ Everything else is explicitly out of scope or a known limitation.
   Integrity plus pinned builds; reproducible builds so a user can verify that a
   deployed bundle matches reviewed source. None of these is implemented. Until
   then, a user who does not trust the host cannot safely use the hosted web app.
+
+### 3.8 A hostile web page
+
+- **Capability:** a page on another origin can make the user's browser send
+  requests to the API. The session cookies are `SameSite=Lax`, so a cross-site
+  `POST` does not carry them, but a page on a sibling subdomain is same-site and
+  would.
+- **Mitigation:** an exact `Origin` allowlist on every state-changing request
+  (PROTOCOL.md section 5.3). A request without `Origin` passes only when it
+  cannot use the browser's cookies: one of the four native auth endpoints,
+  which neither read nor set cookies, or a well-formed Bearer request whose
+  path does not start with `/api/v1/auth`, which the server authenticates by
+  the header alone. A page cannot attach an `Authorization` header to a
+  cross-origin request, because the CORS policy does not allow that header.
+- **Not provided:** protection for an app that shares its origin with other
+  content, or from script running in the app's own origin (section 3.6).
+
+### 3.9 Native-client tokens
+
+- **What exists:** the server supports native sign-in with Bearer tokens
+  (PROTOCOL.md section 5.4). No native client ships yet.
+- **A token thief can:** use an access token until it expires (at most 15
+  minutes) or its session is revoked, and redeem a refresh token for a new
+  pair. Each refresh returns a refresh token valid for another 30 days, so the
+  thief can keep the session alive.
+- **Reuse detection:** the thief and the user's app hold the same refresh
+  token. Whichever presents it second, more than the grace window after the
+  first, revokes every session of the user, browser sessions included, because
+  both kinds share one table.
+- **Residual:** an app that closes loses its in-memory tokens, so it never
+  presents the old one. If the user's app closes before its next refresh,
+  reuse detection never fires, and the thief's chain lasts until a refresh
+  token goes unused for 30 days. There is no "sign out everywhere" endpoint.
+- **The client must:** keep both tokens in memory only, never in device
+  storage, logs, or URLs, and send them only over TLS.
+- **The server:** rejects a native token as a cookie and a cookie token as a
+  Bearer token, and does not log `Authorization` headers (section 5, item 9).
 
 ## 4. What the server can and cannot see
 

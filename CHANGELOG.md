@@ -18,9 +18,18 @@ All notable changes to Parley are documented here. Format follows
   a server error.
 - Out-of-range timestamps and cursors are rejected instead of causing a server
   error.
+- Under `uvicorn --root-path`, auth and message responses now get
+  `Cache-Control: no-store` and `nosniff`. The check read the path with the
+  root path still on it.
 
 ### Added
 
+- Native sign-in for a future phone app. `POST /api/v1/auth/native/register`,
+  `/login`, `/refresh`, and `/logout` return tokens in the response body and
+  never read or set cookies. Every other authenticated endpoint accepts the
+  native access token as `Authorization: Bearer`. Native sessions follow the
+  same rotation, reuse-detection, logout, and rate-limit rules as browser
+  sessions.
 - Read-only recon of the Jotter reference project, including exact key
   derivation, signup/login payloads, auth/session setup, FastAPI layout, Docker
   setup, and a Reused/Changed/Dropped record in `docs/FROM_JOTTER.md`.
@@ -62,6 +71,14 @@ All notable changes to Parley are documented here. Format follows
 
 ### Changed
 
+- Key-lookup and message requests are authenticated by exactly one credential.
+  If one carries any `Authorization` header, cookies are ignored, and anything
+  but one well-formed `Bearer` header is `401`. Cookie and native access tokens
+  carry different `typ` claims, so neither is accepted on the other transport.
+- A state-changing request without `Origin` now passes only for the four native
+  auth endpoints or a well-formed Bearer request whose path does not start with
+  `/api/v1/auth`. A present `Origin` must still match the allowlist exactly,
+  and the cookie auth endpoints still require one.
 - The engine acknowledges an inbox row only after it decrypts and is stored.
   Error rows and rows from a blocked peer stay unacknowledged, so accepting a
   changed key can re-sync and process them normally.
