@@ -719,12 +719,12 @@ and for an empty page it echoes the supplied `after` value (or `null` when the
 poll started without one). A client must therefore never move its stored cursor
 backwards, and must not overwrite a stored non-null cursor with `null`.
 
-**Delivery-ordering limitation.** Because the cursor is `(created_at, id)`, a
-row can commit out of order. If two sends commit out of order, a message with an
-earlier timestamp can commit after the recipient has already fetched a later
-one. The stored cursor is then already past the earlier row, so it stays hidden
-until the next full sync (a reload). The planned fix is a commit-ordered sequence
-number as the cursor.
+**Delivery ordering.** The cursor is `(created_at, id)`, so messages must commit
+in `created_at` order. The server takes `created_at` while the insert holds
+SQLite's write lock, which one send at a time can hold. A server clock that is
+moved backwards, or a database without a single write lock, can still hide a
+message until the next full sync (a reload). A commit-ordered sequence number as
+the cursor would remove both limits.
 
 Client behavior:
 
@@ -1027,12 +1027,10 @@ above. They are explicit because the code must not claim more than it does.
   and never replaces a non-null cursor with `null`. The backend echoes the input
   cursor on an empty page and returns the last item's cursor on a non-empty page,
   so reaching the end does not reset the next poll to the start of history.
-- **Delivery ordering can hide a row until reload.** Pagination uses a
-  `(created_at, id)` cursor. If two sends commit out of order, a message with an
-  earlier timestamp can commit after the recipient has already fetched a later
-  row. The stored cursor is then past the earlier row, so it stays hidden until
-  the next full sync (a reload). The planned fix is a commit-ordered sequence
-  number as the cursor.
+- **A clock change can hide a row until reload.** Pagination uses a
+  `(created_at, id)` cursor, and `created_at` follows commit order on SQLite. If
+  the server clock is moved backwards, a new row can sort before the stored
+  cursor and stay hidden until the next full sync (a reload).
 - **Sent history uses the current pin.** The client does not persist the
   recipient public key that was used for each sent message. After a key change is
   acknowledged, older sent rows encrypted to the previous key cannot be

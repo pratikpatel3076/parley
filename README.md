@@ -202,10 +202,9 @@ Known limits:
 - No protection from a malicious app host serving modified JavaScript.
 - Ciphertext sizes leak approximate plaintext sizes.
 - No local message cache; a reload re-fetches and decrypts history.
-- Delivery ordering can hide a message until the next full sync: pagination uses
-  a `(created_at, id)` cursor, so if two sends commit out of order, a message with
-  an earlier timestamp can commit after a later row was already fetched and stays
-  hidden until a reload.
+- Pagination uses a `(created_at, id)` cursor. `created_at` follows commit order
+  on SQLite, but moving the server clock backwards, or using another database, can
+  hide a message until a reload.
 
 Roadmap:
 

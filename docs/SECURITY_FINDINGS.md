@@ -441,10 +441,10 @@ walkthrough, limits`) and in `docs/THREAT_MODEL.md`.
 These are known limits of the current implementation, not fixed findings. They
 are also listed in the README and the threat model.
 
-- **Delivery ordering.** Pagination uses a `(created_at, id)` cursor. If two
-  sends commit out of order, a message with an earlier timestamp can commit after
-  a later row was fetched and stay hidden until a reload. The planned fix is a
-  commit-ordered sequence number. See `README.md`, "Limitations and roadmap".
+- **Delivery ordering.** Pagination uses a `(created_at, id)` cursor, and
+  `created_at` follows commit order on SQLite. Moving the server clock backwards,
+  or using another database, can still hide a message until a reload. See
+  `README.md`, "Limitations and roadmap".
 - **Server can drop, delay, or reorder messages.** The client cannot detect a
   message the server withholds or delivers out of order. Replayed messages are
   deduplicated by id, but that does not prove delivery completeness. See

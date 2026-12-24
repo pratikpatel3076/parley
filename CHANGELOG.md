@@ -8,6 +8,8 @@ All notable changes to Parley are documented here. Format follows
 
 ### Fixed
 
+- A message sent at the same moment as others is no longer skipped by a reader
+  who is polling.
 - A half-written message no longer follows you into another conversation.
 - Opening a username that does not exist no longer creates an empty
   conversation.

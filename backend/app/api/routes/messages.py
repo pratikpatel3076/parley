@@ -180,6 +180,9 @@ async def send_message(
     db.add(message)
     try:
         await db.flush()
+        # The insert holds SQLite's write lock until the commit, so a time
+        # taken now keeps created_at in commit order. The cursor relies on it.
+        message.created_at = utcnow()
         await db.commit()
     except IntegrityError:
         # A concurrent identical request won the unique constraint. Re-read the
