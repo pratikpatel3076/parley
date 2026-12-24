@@ -54,8 +54,6 @@ screenshot blocking, app-store release.
 - The database has no migration tool (`Base.metadata.create_all`), so the server
   change must not alter the schema.
 - Windows host: Android only. The first native build downloads the Android NDK.
-- Repository rule: Claude never commits; every phase ends as an uncommitted change
-  the user reviews and commits.
 
 ## Approaches considered
 
