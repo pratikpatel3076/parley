@@ -1,7 +1,5 @@
 # Native sign-in (phase 1) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Let a non-browser client sign in and call the API with Bearer tokens it
 holds in memory, without changing the browser cookie flow or weakening the CSRF
 defence.
@@ -18,7 +16,7 @@ the cookie and native routes. No schema change.
 
 **Tech Stack:** FastAPI, SQLAlchemy 2 async, PyJWT, pytest with Starlette `TestClient`.
 
-**Spec:** `docs/superpowers/specs/2026-12-14-mobile-app-design.md` (section "Phase 1: server").
+**Spec:** `docs/design/specs/2026-12-14-mobile-app-design.md` (section "Phase 1: server").
 
 ## Global Constraints
 
