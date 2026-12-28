@@ -28,6 +28,9 @@ updates:
       minor-and-patch:
         patterns:
           - "*"
+        # Encryption library: always its own PR, never bundled with tooling.
+        exclude-patterns:
+          - "libsodium*"
         update-types:
           - minor
           - patch
