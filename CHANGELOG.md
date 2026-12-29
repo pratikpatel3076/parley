@@ -8,6 +8,11 @@ All notable changes to Parley are documented here. Format follows
 
 ### Fixed
 
+- Behind a hosting proxy, each visitor gets their own sign-in limit when
+  `CLIENT_IP_HEADER` is set. Before, everyone shared one.
+- A conversation opens at its newest message instead of its oldest.
+- A rejected setting is no longer printed at startup, where it could put a
+  database password in the logs.
 - A message sent at the same moment as others is no longer skipped by a reader
   who is polling.
 - A half-written message no longer follows you into another conversation.
@@ -26,6 +31,14 @@ All notable changes to Parley are documented here. Format follows
 
 ### Added
 
+- Hosting on Render with a Neon database: `Dockerfile`, `render.yaml`, and
+  `docs/DEPLOY.md`.
+- PostgreSQL support, with certificate checks always on. CI runs the backend
+  suite on both databases.
+- The server can hand out the built web app (`FRONTEND_DIST`), with a strict
+  Content-Security-Policy and other security headers on every response.
+- Phone layout: one pane at a time, a working back button, a home-screen icon,
+  and a request that the browser never evict the private key.
 - Native sign-in for a future phone app. `POST /api/v1/auth/native/register`,
   `/login`, `/refresh`, and `/logout` return tokens in the response body and
   never read or set cookies. Every other authenticated endpoint accepts the
@@ -73,6 +86,7 @@ All notable changes to Parley are documented here. Format follows
 
 ### Changed
 
+- `/docs`, `/redoc` and `/openapi.json` are served only when `DEBUG` is on.
 - Key-lookup and message requests are authenticated by exactly one credential.
   If one carries any `Authorization` header, cookies are ignored, and anything
   but one well-formed `Bearer` header is `401`. Cookie and native access tokens

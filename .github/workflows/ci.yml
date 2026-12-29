@@ -17,6 +17,19 @@ jobs:
     name: Backend
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: parley_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
     defaults:
       run:
         working-directory: backend
@@ -36,6 +49,10 @@ jobs:
         env:
           APP_ENV: test
           BCRYPT_ROUNDS: "4"
+        run: python -m pytest
+      - name: Run backend tests on PostgreSQL
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/parley_test?sslmode=disable
         run: python -m pytest
 
   frontend:
@@ -60,3 +77,22 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  container:
+    name: Container
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the image that gets deployed
+        run: docker build -t parley .
+      - name: Check that it starts and serves the web app
+        run: |
+          docker run -d --name parley -p 10000:10000 \
+            -e SECRET_KEY="$(openssl rand -base64 32)" \
+            -e DATABASE_URL=sqlite+aiosqlite:////tmp/parley.db \
+            -e RENDER_EXTERNAL_URL=https://parley.example \
+            parley
+          curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-all-errors \
+            http://127.0.0.1:10000/health || { docker logs parley; exit 1; }
+          curl --silent --show-error --fail http://127.0.0.1:10000/ | grep '<title>Parley</title>'

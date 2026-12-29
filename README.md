@@ -39,7 +39,7 @@ memory. It is a working MVP, not a hardened product.
 | Multi-device | No | There is one wrapped key per username per browser profile. There is no device sync or device list. |
 | Recovery | No | Losing the password, the browser profile, or the wrapped key loses the identity. There is no reset that restores history. |
 | Metadata visible to the server | Yes | Usernames, public keys, IP addresses, request timing, ciphertext sizes, message timing, and acknowledgement state are visible. |
-| Web delivery caveat | Weak | The app host can serve modified JavaScript that reads the unlocked key, and XSS defeats the key-protection model. CSP, security headers, SRI with pinned builds, reproducible builds, and a native client remain roadmap items. |
+| Web delivery caveat | Weak | The app host can serve modified JavaScript that reads the unlocked key, and XSS defeats the key-protection model. A strict CSP and security headers make XSS harder. SRI with pinned builds, reproducible builds, and a native client remain roadmap items. |
 
 These are claims about this implementation, not a substitute for review. The
 threat model lists the assumptions and residual risks:
@@ -114,6 +114,13 @@ native-app requests may omit `Origin`: the native sign-in endpoints and API
 calls that carry a Bearer token (see [docs/PROTOCOL.md](docs/PROTOCOL.md),
 section 5.3).
 
+## Deploy it
+
+[docs/DEPLOY.md](docs/DEPLOY.md) puts Parley online for free, with Render for the
+server and web app and Neon for the database, and explains how to add it to a
+phone's home screen. `Dockerfile` builds the server and the web app into one
+image that runs on any container host.
+
 ## Testing
 
 The CI badge at the top of this file reports the latest result for `main`. Run
@@ -135,6 +142,10 @@ The backend suite covers configuration, authentication and session rotation
 and Origin validation. The frontend suite
 covers crypto, storage, session, messaging, auth UI, chat UI, and safety-number
 verification.
+
+CI also runs the backend suite on PostgreSQL. To do the same, point
+`TEST_DATABASE_URL` at an empty database, for example
+`postgresql://postgres:postgres@127.0.0.1:5432/parley_test?sslmode=disable`.
 
 The production build code-splits libsodium, the Parley crypto layer, and the
 password-strength dictionaries into lazy chunks; `npm run build` prints the
@@ -202,23 +213,23 @@ Known limits:
 - No protection from a malicious app host serving modified JavaScript.
 - Ciphertext sizes leak approximate plaintext sizes.
 - No local message cache; a reload re-fetches and decrypts history.
-- Pagination uses a `(created_at, id)` cursor. `created_at` follows commit order
-  on SQLite, but moving the server clock backwards, or using another database, can
-  hide a message until a reload.
+- Pagination uses a `(created_at, id)` cursor. `created_at` follows commit order,
+  but moving the clock backwards can hide a message until a reload.
+- On a phone it is still the web app: no notifications, and messages arrive only
+  while it is open.
 
 Roadmap:
 
 - Double ratchet for forward secrecy and post-compromise security.
 - Argon2id for password derivation.
 - WebSocket delivery with authenticated resume instead of polling.
-- CSP and security headers, SRI with pinned builds, and reproducible builds.
+- SRI with pinned builds, and reproducible builds.
 - A commit-ordered sequence number as the message cursor instead of
   `(created_at, id)`.
 - A native client to remove the web-delivery caveat. The server side of native
   sign-in is in place ([docs/PROTOCOL.md](docs/PROTOCOL.md), section 5.4).
 - Database migrations instead of `create_all`.
 - Per-user send quotas and abuse controls.
-- PostgreSQL validation; SQLite is a development default.
 - Key history across key changes so older sent rows remain readable.
 - Multi-device support and an explicit recovery design, if either is added.
 
@@ -229,7 +240,7 @@ Roadmap:
 | Frontend | Vite, React, TypeScript, Tailwind CSS, Zustand |
 | Frontend tests | Vitest, Testing Library, jsdom |
 | Backend | FastAPI, Python 3.13, SQLAlchemy async |
-| Dev database | SQLite (`sqlite+aiosqlite`) |
+| Database | SQLite in development, PostgreSQL (`asyncpg`) when hosted |
 | Backend tests | pytest, httpx2 `TestClient` and `AsyncClient` |
 | Crypto | libsodium-wrappers for messaging; Web Crypto PBKDF2 + AES-256-GCM for private-key wrapping |
 | Transport | REST + polling |
@@ -243,9 +254,11 @@ parley/
 │   │   ├── api/          HTTP routes
 │   │   ├── core/         settings and fail-fast config
 │   │   ├── db/           async engine and session dependency
-│   │   └── main.py       FastAPI application
+│   │   ├── main.py       FastAPI application
+│   │   └── web.py        serves the built web app
 │   └── tests/            pytest suite
 ├── frontend/
+│   ├── public/           app icon and manifest
 │   ├── src/
 │   │   ├── api/          typed HTTP client with refresh
 │   │   ├── components/   auth screens and chat UI
@@ -256,17 +269,22 @@ parley/
 │   │   └── test/         vitest setup
 │   └── vite.config.ts    Vite, Tailwind, and vitest config
 ├── docs/
+│   ├── DEPLOY.md         hosting guide
 │   ├── FROM_JOTTER.md    recon and reuse record
 │   ├── PROTOCOL.md       protocol specification
 │   └── THREAT_MODEL.md   assets, adversaries, limits
 ├── .env.example
 ├── .gitignore
 ├── CHANGELOG.md
-└── README.md
+├── Dockerfile            server and web app in one image
+├── README.md
+└── render.yaml           Render service definition
 ```
 
 ## Documentation
 
+- [docs/DEPLOY.md](docs/DEPLOY.md) — hosting on Render and Neon, the wake-up
+  ping, and phone setup.
 - [docs/FROM_JOTTER.md](docs/FROM_JOTTER.md) — exact Jotter key derivation,
   signup/login payloads, auth setup, backend layout, Docker setup, and the
   Reused/Changed/Dropped record.

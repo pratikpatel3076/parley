@@ -442,9 +442,9 @@ These are known limits of the current implementation, not fixed findings. They
 are also listed in the README and the threat model.
 
 - **Delivery ordering.** Pagination uses a `(created_at, id)` cursor, and
-  `created_at` follows commit order on SQLite. Moving the server clock backwards,
-  or using another database, can still hide a message until a reload. See
-  `README.md`, "Limitations and roadmap".
+  `created_at` follows commit order on SQLite and PostgreSQL. Moving the clock
+  backwards can still hide a message until a reload. See `README.md`,
+  "Limitations and roadmap".
 - **Server can drop, delay, or reorder messages.** The client cannot detect a
   message the server withholds or delivers out of order. Replayed messages are
   deduplicated by id, but that does not prove delivery completeness. See
@@ -458,9 +458,10 @@ are also listed in the README and the threat model.
   is possible; safety numbers mitigate it only after out-of-band verification.
   See `docs/THREAT_MODEL.md`, "Residual risks and open questions".
 - **Web delivery of the client.** The app host can serve modified JavaScript
-  that reads the unlocked key, and XSS defeats the key-protection model. CSP,
-  security headers, SRI with pinned builds, reproducible builds, and a native
-  client remain roadmap items.
+  that reads the unlocked key, and XSS defeats the key-protection model. A
+  strict CSP and other security headers make XSS harder; they do nothing against
+  the host. SRI with pinned builds, reproducible builds, and a native client
+  remain roadmap items.
 - **No forward secrecy.** There is one static box keypair per identity. A
   compromised secret key decrypts messages encrypted to it. A double ratchet is
   a roadmap item.
@@ -471,8 +472,5 @@ are also listed in the README and the threat model.
   dropping them.
 - **Per-process rate limiting.** Registration and login limiting is in process,
   per worker, and not shared across processes.
-- **SQLite only in practice.** SQLite is the development and test database. The
-  session-rotation and cursor behavior have not been validated against
-  PostgreSQL.
 - **No third-party audit.** Parley is an experimental portfolio project. This
   log and the threat model are not a substitute for an external review.

@@ -168,9 +168,11 @@ Everything else is explicitly out of scope or a known limitation.
 - **XSS, malicious browser extension, compromised dependency, or a hostile
   page in the same origin** can read the unwrapped key while the vault is open
   and can call the client's crypto functions.
-- **Roadmap mitigations:** a strict Content-Security-Policy, no third-party
-  scripts, dependency pinning and review, and treating the client bundle as part
-  of the trusted computing base. The CSP is not implemented yet.
+- **Mitigations:** a strict Content-Security-Policy that runs only files from
+  the app's own origin, no third-party scripts, dependency pinning and review,
+  and treating the client bundle as part of the trusted computing base. The
+  server sends the policy whenever `DEBUG` is off. The interactive API docs load
+  a script from a public CDN, so they are served only when `DEBUG` is on.
 - **Not provided:** protection from a compromised browser, OS, or extension.
 
 ### 3.7 Web delivery of the client
@@ -188,8 +190,8 @@ Everything else is explicitly out of scope or a known limitation.
   an actively malicious app host.
 - **XSS is the same boundary.** Script injected into the app can read the
   unlocked key and every password field. The key-protection model does not
-  survive script injection. A strict Content-Security-Policy is a roadmap item,
-  not a current mitigation.
+  survive script injection. The Content-Security-Policy makes injection harder.
+  It is not a defense against the host, which could change or remove it.
 - **Roadmap mitigations:** native clients with signed binaries; Subresource
   Integrity plus pinned builds; reproducible builds so a user can verify that a
   deployed bundle matches reviewed source. None of these is implemented. Until
@@ -247,8 +249,9 @@ Everything else is explicitly out of scope or a known limitation.
   approximates plaintext length (plaintext length + 16-byte authenticator; the
   24-byte nonce is stored separately).
 - IP addresses, user agents, request timing, polling cadence, and error/rate
-  limit activity, at least in access logs even if not stored in the application
-  database.
+  limit activity, even if not stored in the application database. The container
+  image turns the server's own access log off, but the hosting provider's edge
+  still sees all of this and may log it.
 - Delivery/queue state, if implemented, and the fact that a message was fetched.
 - Account/session metadata needed to operate the service.
 
@@ -378,11 +381,13 @@ safe. A strong, unique password remains part of the security contract.
   future messages until the user replaces the identity. `sodium.memzero` reduces
   the window for live memory but cannot erase ciphertext already stored by the
   server or copies retained by the JavaScript engine.
-- Rate limits key on the direct client IP. `X-Forwarded-For` is not trusted by
-  default because a client can forge it. A deployment behind a reverse proxy
-  would need an explicit trusted-proxy configuration, which the MVP does not
-  implement; until then every client behind such a proxy could appear to share
-  one bucket and one client could exhaust it for others.
+- Rate limits key on the direct client IP, or on the address in the header that
+  `CLIENT_IP_HEADER` names; an IPv6 address counts as its /64 network. The
+  setting is safe only behind a proxy that overwrites that header on every
+  request, because a client can forge it otherwise. `X-Forwarded-For` is
+  unsuitable: proxies usually append to what the client sent. Behind a proxy
+  with the setting unset, every client shares one bucket and one client could
+  exhaust it for others.
 - The safety number proves both parties see the same two public keys; it does
   not prove the keys belong to the humans the usernames suggest. Verification is
   a local boolean on the pinned contact record. The verification panel computes

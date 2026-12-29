@@ -1,0 +1,26 @@
+# Render Blueprint: one free web service that runs the server and the web app.
+# The database is not here. Render's free disk is wiped on every restart, so
+# accounts and messages live in Neon. Follow docs/DEPLOY.md.
+services:
+  - type: web
+    name: parley
+    runtime: docker
+    plan: free
+    # Cannot be changed later. Use the same area for the Neon database.
+    # Options: oregon, ohio, virginia, frankfurt, singapore.
+    region: oregon
+    branch: main
+    # Deploy only commits that pass CI.
+    autoDeployTrigger: checksPass
+    healthCheckPath: /health
+    envVars:
+      # Render asks for this once and keeps it out of the repository.
+      - key: DATABASE_URL
+        sync: false
+      # Render invents this once. Changing it signs everyone out.
+      - key: SECRET_KEY
+        generateValue: true
+      # Render's edge overwrites this header on every request, so a visitor
+      # cannot fake it. Remove this line on a host that does not do that.
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP

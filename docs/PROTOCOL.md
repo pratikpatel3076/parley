@@ -720,11 +720,12 @@ poll started without one). A client must therefore never move its stored cursor
 backwards, and must not overwrite a stored non-null cursor with `null`.
 
 **Delivery ordering.** The cursor is `(created_at, id)`, so messages must commit
-in `created_at` order. The server takes `created_at` while the insert holds
-SQLite's write lock, which one send at a time can hold. A server clock that is
-moved backwards, or a database without a single write lock, can still hide a
-message until the next full sync (a reload). A commit-ordered sequence number as
-the cursor would remove both limits.
+in `created_at` order. The server takes `created_at` while holding a lock that
+one send at a time can hold until its commit: SQLite's write lock, or on
+PostgreSQL a transaction-level advisory lock, with the time read from the
+database's own clock. A clock that is moved backwards can still hide a message
+until the next full sync (a reload). A commit-ordered sequence number as the
+cursor would remove that limit.
 
 Client behavior:
 
@@ -983,10 +984,9 @@ Before claiming the design works:
 The backend MVP forced these deviations from, or clarifications of, the design
 above. They are explicit because the code must not claim more than it does.
 
-- **SQLite development schema.** The development database stores UUIDs as
-  `TEXT(36)`, binary values as `BLOB`, and timestamps as naive UTC `DATETIME`
-  rather than the `uuid`, `bytea`, and `timestamptz` types shown in section 10.
-  Those types remain the target for a PostgreSQL deployment.
+- **Column types.** Both databases store UUIDs as 36-character text and
+  timestamps as naive UTC, rather than the `uuid` and `timestamptz` types shown
+  in section 10. Binary values are `BLOB` on SQLite and `bytea` on PostgreSQL.
 - **Schema creation, not migrations.** Tables are created with
   `Base.metadata.create_all` at startup. Migrations are deferred; this is not a
   production migration strategy.
@@ -1028,7 +1028,7 @@ above. They are explicit because the code must not claim more than it does.
   cursor on an empty page and returns the last item's cursor on a non-empty page,
   so reaching the end does not reset the next poll to the start of history.
 - **A clock change can hide a row until reload.** Pagination uses a
-  `(created_at, id)` cursor, and `created_at` follows commit order on SQLite. If
+  `(created_at, id)` cursor, and `created_at` follows commit order. If
   the server clock is moved backwards, a new row can sort before the stored
   cursor and stay hidden until the next full sync (a reload).
 - **Sent history uses the current pin.** The client does not persist the
