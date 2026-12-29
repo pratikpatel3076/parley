@@ -14,7 +14,9 @@ account and message. A wake-up ping prevents the sleep, not the other two.
 
 ## 1. Create the database
 
-1. Sign up at Neon and create a project. Pick the region nearest your users.
+1. Sign up at Neon and create a project in **AWS Asia Pacific (Singapore)**, next
+   to the server. To host somewhere else, pick that region here and set the same
+   place as `region` in `render.yaml` before the first deploy.
 2. Open **Connect**, turn **Connection pooling** off, and copy the connection
    string. It starts with `postgresql://`.
 
@@ -25,10 +27,8 @@ The server refuses to start with the pooled address (the one containing
 
 ## 2. Create the web service
 
-1. In `render.yaml`, set `region` to the area you chose for Neon. It cannot be
-   changed later.
-2. In Render choose **New > Blueprint** and connect this repository.
-3. Paste the Neon string when asked for `DATABASE_URL`, then apply.
+1. In Render choose **New > Blueprint** and connect this repository.
+2. Paste the Neon string when asked for `DATABASE_URL`, then apply.
 
 Render builds the `Dockerfile`, creates `SECRET_KEY` itself, and gives the
 service an `https://….onrender.com` address. The server accepts sign-ins from
@@ -88,6 +88,16 @@ should still be there.
 
 Signing in takes a few seconds on the free plan, because password checks are
 slow on purpose and the plan has a small share of a processor.
+
+## Moving later
+
+Neither Render nor Neon can change the region of something that already exists.
+Moving means creating a new service and a new database, and copying the data.
+
+**Keep the same web address when you move.** Each account's private key is stored
+by the browser for that one address. If the address changes, nobody can open
+their account at the new one, even with all the data copied. A custom domain
+avoids this, because it can point at the new service.
 
 ## Running the image anywhere else
 

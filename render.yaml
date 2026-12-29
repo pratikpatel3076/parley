@@ -6,9 +6,10 @@ services:
     name: parley
     runtime: docker
     plan: free
-    # Cannot be changed later. Use the same area for the Neon database.
+    # Fixed once the service exists; see "Moving later" in docs/DEPLOY.md. Keep
+    # the Neon database in the same place.
     # Options: oregon, ohio, virginia, frankfurt, singapore.
-    region: oregon
+    region: singapore
     branch: main
     # Deploy only commits that pass CI.
     autoDeployTrigger: checksPass
