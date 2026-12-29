@@ -1,16 +1,16 @@
-import sqlite3
 from datetime import datetime
 
 import jwt
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select, update
 
 from app.api.routes.auth import NATIVE_AUTH_PATHS
 from app.core.config import settings
 from app.main import app
+from app.models import Session
 from support import (
     NATIVE_AUTH,
-    TEST_DB,
     TEST_ORIGIN,
     auth_cookies,
     auth_headers,
@@ -21,6 +21,7 @@ from support import (
     native_register,
     random_b64,
     register,
+    run_statement,
     use_auth,
 )
 
@@ -34,26 +35,18 @@ def _claims(token: str) -> dict:
 
 
 def _sessions(user_id: str) -> dict[str, str | None]:
-    connection = sqlite3.connect(TEST_DB)
-    try:
-        rows = connection.execute(
-            "SELECT id, revoked_reason FROM sessions WHERE user_id = ?", (user_id,)
-        ).fetchall()
-    finally:
-        connection.close()
-    return dict(rows)
+    rows = run_statement(
+        select(Session.id, Session.revoked_reason).where(Session.user_id == user_id)
+    )
+    return {row["id"]: row["revoked_reason"] for row in rows}
 
 
 def _expire(session_id: str) -> None:
-    past = datetime(2000, 1, 1).strftime("%Y-%m-%d %H:%M:%S.%f")
-    connection = sqlite3.connect(TEST_DB)
-    try:
-        connection.execute(
-            "UPDATE sessions SET expires_at = ? WHERE id = ?", (past, session_id)
-        )
-        connection.commit()
-    finally:
-        connection.close()
+    run_statement(
+        update(Session)
+        .where(Session.id == session_id)
+        .values(expires_at=datetime(2000, 1, 1))
+    )
 
 
 def _refresh(client, token: str):

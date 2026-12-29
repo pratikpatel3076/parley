@@ -1,6 +1,7 @@
 import base64
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from ipaddress import ip_address, ip_network
 from typing import Any, Final
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
@@ -60,9 +61,25 @@ def _cookie_options(path: str) -> dict[str, object]:
     }
 
 
+def _client_address(request: Request) -> str:
+    """The visitor's address, or the direct connection's when none is given."""
+    if settings.CLIENT_IP_HEADER is not None:
+        try:
+            address = ip_address(
+                request.headers.get(settings.CLIENT_IP_HEADER, "").strip()
+            )
+        except ValueError:
+            pass
+        else:
+            if address.version == 4:
+                return str(address)
+            # One IPv6 customer holds at least a /64, so count it as one.
+            return str(ip_network((address, 64), strict=False))
+    return request.client.host if request.client else "unknown"
+
+
 def _client_key(request: Request, scope: str) -> str:
-    host = request.client.host if request.client else "unknown"
-    return f"{scope}:{host}"
+    return f"{scope}:{_client_address(request)}"
 
 
 def _enforce_rate_limit(limiter, key: str) -> None:

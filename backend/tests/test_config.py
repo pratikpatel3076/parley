@@ -349,3 +349,35 @@ def test_dummy_auth_hash_uses_the_same_rounds_as_real_hashes() -> None:
     real_hash = hash_auth_secret(auth_secret)
 
     assert cost(dummy_auth_hash()) == cost(real_hash) == settings.BCRYPT_ROUNDS
+
+
+def _hosted_settings(monkeypatch, **extra: str) -> Settings:
+    monkeypatch.setenv("SECRET_KEY", "test-" + "x" * 48)
+    monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:///./test.db")
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
+    for name, value in extra.items():
+        monkeypatch.setenv(name, value)
+    return Settings(_env_file=None)
+
+
+def test_render_address_is_the_allowed_origin_by_default(monkeypatch) -> None:
+    settings = _hosted_settings(
+        monkeypatch, RENDER_EXTERNAL_URL="https://parley-x1y2.onrender.com"
+    )
+
+    assert settings.ALLOWED_ORIGINS == ["https://parley-x1y2.onrender.com"]
+
+
+def test_an_explicit_origin_wins_over_the_render_address(monkeypatch) -> None:
+    settings = _hosted_settings(
+        monkeypatch,
+        RENDER_EXTERNAL_URL="https://parley-x1y2.onrender.com",
+        ALLOWED_ORIGINS='["https://chat.example.com"]',
+    )
+
+    assert settings.ALLOWED_ORIGINS == ["https://chat.example.com"]
+
+
+def test_the_render_address_is_checked_like_any_other(monkeypatch) -> None:
+    with pytest.raises(ValidationError):
+        _hosted_settings(monkeypatch, RENDER_EXTERNAL_URL="http://parley.onrender.com")

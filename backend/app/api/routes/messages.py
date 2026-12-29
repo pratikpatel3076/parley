@@ -11,7 +11,7 @@ from fastapi import (
     Response,
     status,
 )
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +24,8 @@ from app.schemas.message import MessageCreateRequest
 
 router = APIRouter(prefix="/api/v1/messages", tags=["messages"])
 PAGE_SIZE = 100
+# Names the PostgreSQL lock that puts sends in order. Any fixed number works.
+_SEND_LOCK = 7239
 
 
 def _encode_cursor(message: Message) -> str:
@@ -128,6 +130,23 @@ def _replay_or_conflict(
     return _send_response(existing)
 
 
+async def _commit_ordered_time(db: AsyncSession) -> datetime:
+    """Return a send time that is in commit order. The cursor relies on it.
+
+    If a later time could commit first, a reader's cursor would move past the
+    earlier message and never show it. Call this after the insert is flushed.
+    """
+    if db.get_bind().dialect.name == "sqlite":
+        # The insert already holds the only write lock until the commit.
+        return utcnow()
+    # PostgreSQL lets writers overlap, so queue them here until the commit.
+    # Its own clock is used because two servers overlap during a deploy.
+    await db.execute(select(func.pg_advisory_xact_lock(_SEND_LOCK)))
+    return await db.scalar(
+        select(func.timezone("UTC", func.clock_timestamp()))
+    )
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def send_message(
     payload: MessageCreateRequest,
@@ -180,9 +199,7 @@ async def send_message(
     db.add(message)
     try:
         await db.flush()
-        # The insert holds SQLite's write lock until the commit, so a time
-        # taken now keeps created_at in commit order. The cursor relies on it.
-        message.created_at = utcnow()
+        message.created_at = await _commit_ordered_time(db)
         await db.commit()
     except IntegrityError:
         # A concurrent identical request won the unique constraint. Re-read the

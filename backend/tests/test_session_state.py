@@ -1,22 +1,23 @@
 import asyncio
-import sqlite3
 from datetime import datetime
 from uuid import uuid4
 
 import jwt
+from sqlalchemy import select, update
 
 from app.core.config import settings
 from app.db.database import engine, init_db
 from app.main import app
+from app.models import Session
 from support import (
     TEST_COOKIE_DOMAIN,
-    TEST_DB,
     TEST_ORIGIN,
     auth_cookies,
     auth_headers,
     login,
     random_b64,
     register,
+    run_statement,
     use_auth,
 )
 
@@ -39,30 +40,18 @@ def _claims(access_token: str) -> dict:
     return jwt.decode(access_token, settings.SECRET_KEY, algorithms=["HS256"])
 
 
-def _session_rows(user_id: str) -> list[sqlite3.Row]:
-    connection = sqlite3.connect(TEST_DB)
-    connection.row_factory = sqlite3.Row
-    try:
-        return list(
-            connection.execute(
-                "SELECT * FROM sessions WHERE user_id = ?", (user_id,)
-            ).fetchall()
-        )
-    finally:
-        connection.close()
+def _session_rows(user_id: str) -> list[dict]:
+    return run_statement(
+        select(Session.__table__).where(Session.user_id == user_id)
+    )
 
 
 def _expire_session(session_id: str) -> None:
-    past = (datetime(2000, 1, 1)).strftime("%Y-%m-%d %H:%M:%S.%f")
-    connection = sqlite3.connect(TEST_DB)
-    try:
-        connection.execute(
-            "UPDATE sessions SET expires_at = ? WHERE id = ?",
-            (past, session_id),
-        )
-        connection.commit()
-    finally:
-        connection.close()
+    run_statement(
+        update(Session)
+        .where(Session.id == session_id)
+        .values(expires_at=datetime(2000, 1, 1))
+    )
 
 
 def _second_session(client, username: str, auth_secret: str):

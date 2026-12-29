@@ -5,16 +5,14 @@ import secrets
 
 import httpx2 as httpx
 
-from app.db.database import init_db
 from app.main import app
 from tests.support import bearer, make_username, message_payload
 
 SENDERS, EACH = 12, 15
 
 
-async def test_a_polling_reader_misses_nothing(monkeypatch):
+async def test_a_polling_reader_misses_nothing(live_database, monkeypatch):
     monkeypatch.setattr("app.core.rate_limit.register_limiter.max_events", 1000)
-    await init_db()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="https://testserver", timeout=60) as client:
 

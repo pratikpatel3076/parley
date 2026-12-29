@@ -1,30 +1,22 @@
-import sqlite3
 from datetime import datetime
 
 import jwt
+from sqlalchemy import delete, update
 
 from app.core.config import settings
 from app.core.security import create_access_token
+from app.models import Session, User
 from support import (
-    TEST_DB,
     auth_cookies,
     auth_headers,
     register,
+    run_statement,
     use_auth,
 )
 
 
 def _claims(access_token: str) -> dict:
     return jwt.decode(access_token, settings.SECRET_KEY, algorithms=["HS256"])
-
-
-def _execute(sql: str, parameters: tuple) -> None:
-    connection = sqlite3.connect(TEST_DB)
-    try:
-        connection.execute(sql, parameters)
-        connection.commit()
-    finally:
-        connection.close()
 
 
 def _assert_unauthenticated(client) -> None:
@@ -71,10 +63,10 @@ def test_access_token_is_rejected_after_session_expiry(client) -> None:
     access, _ = auth_cookies(client)
     assert client.get("/api/v1/messages/inbox").status_code == 200
 
-    past = datetime(2000, 1, 1).strftime("%Y-%m-%d %H:%M:%S.%f")
-    _execute(
-        "UPDATE sessions SET expires_at = ? WHERE id = ?",
-        (past, _claims(access)["sid"]),
+    run_statement(
+        update(Session)
+        .where(Session.id == _claims(access)["sid"])
+        .values(expires_at=datetime(2000, 1, 1))
     )
 
     use_auth(client, access, None)
@@ -86,7 +78,7 @@ def test_access_token_is_rejected_after_user_deletion(client) -> None:
     access, _ = auth_cookies(client)
     assert client.get("/api/v1/messages/inbox").status_code == 200
 
-    _execute("DELETE FROM users WHERE id = ?", (_claims(access)["sub"],))
+    run_statement(delete(User).where(User.id == _claims(access)["sub"]))
 
     use_auth(client, access, None)
     _assert_unauthenticated(client)
@@ -98,7 +90,7 @@ def test_session_removal_invalidates_an_otherwise_valid_access_token(
     register(client)
     access, _ = auth_cookies(client)
 
-    _execute("DELETE FROM sessions WHERE id = ?", (_claims(access)["sid"],))
+    run_statement(delete(Session).where(Session.id == _claims(access)["sid"]))
 
     use_auth(client, access, None)
     _assert_unauthenticated(client)

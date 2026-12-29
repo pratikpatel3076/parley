@@ -14,13 +14,41 @@ from app.api.routes import auth, health, messages, users
 from app.core.config import settings
 from app.core.security import bearer_token
 from app.db.database import engine, init_db
+from app.web import add_web_app
 
 STATE_CHANGING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 SENSITIVE_PATH_PREFIXES = ("/api/v1/auth", "/api/v1/messages")
 
 
+BROWSER_PROTECTIONS = {
+    # Only files from this origin run. libsodium is WebAssembly, which needs
+    # 'wasm-unsafe-eval'; that does not allow eval().
+    "Content-Security-Policy": "; ".join(
+        (
+            "default-src 'none'",
+            "script-src 'self' 'wasm-unsafe-eval'",
+            "style-src 'self'",
+            "img-src 'self'",
+            "manifest-src 'self'",
+            "connect-src 'self'",
+            "form-action 'self'",
+            "base-uri 'none'",
+            "frame-ancestors 'none'",
+        )
+    ),
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Referrer-Policy": "no-referrer",
+    "Strict-Transport-Security": "max-age=31536000",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+}
+
+
 def _add_security_headers(path: str, response):
-    """Never let auth or message responses be stored by a browser or proxy."""
+    """Protect every response, and never let auth or messages be stored."""
+    if not settings.DEBUG:
+        # Local development uses plain http and the interactive API docs.
+        response.headers.update(BROWSER_PROTECTIONS)
     if path.startswith(SENSITIVE_PATH_PREFIXES):
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -62,18 +90,6 @@ async def lifespan(_: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(
-    title=settings.APP_NAME,
-    version="0.1.0",
-    description=(
-        "Parley backend. It stores opaque message ciphertext and public keys; "
-        "message encryption and key management live on the client."
-    ),
-    lifespan=lifespan,
-)
-
-
-@app.exception_handler(RequestValidationError)
 async def validation_error_handler(
     _: Request,
     exc: RequestValidationError,
@@ -94,16 +110,7 @@ async def validation_error_handler(
     ]
     return JSONResponse(status_code=422, content={"detail": errors})
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "X-Requested-With"],
-)
 
-
-@app.middleware("http")
 async def enforce_origin_for_state_changes(request: Request, call_next):
     path = get_route_path(request.scope)
     if request.method in STATE_CHANGING_METHODS:
@@ -119,7 +126,35 @@ async def enforce_origin_for_state_changes(request: Request, call_next):
     return _add_security_headers(path, response)
 
 
-app.include_router(health.router)
-app.include_router(auth.router)
-app.include_router(users.router)
-app.include_router(messages.router)
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title=settings.APP_NAME,
+        version="0.1.0",
+        description=(
+            "Parley backend. It stores opaque message ciphertext and public "
+            "keys; message encryption and key management live on the client."
+        ),
+        lifespan=lifespan,
+        # The docs pages run a script from a public CDN. In production that
+        # would be on the origin where browsers keep the wrapped private keys.
+        openapi_url="/openapi.json" if settings.DEBUG else None,
+    )
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.ALLOWED_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Requested-With"],
+    )
+    app.middleware("http")(enforce_origin_for_state_changes)
+    app.include_router(health.router)
+    app.include_router(auth.router)
+    app.include_router(users.router)
+    app.include_router(messages.router)
+    if settings.FRONTEND_DIST is not None:
+        add_web_app(app, settings.FRONTEND_DIST)
+    return app
+
+
+app = create_app()

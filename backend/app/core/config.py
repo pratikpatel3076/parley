@@ -1,4 +1,6 @@
+import os
 from functools import lru_cache
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
@@ -7,6 +9,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # The bcrypt cost production must use. Tests may lower it, but only while the
 # explicit test profile is active; see validate_security_settings.
 PRODUCTION_BCRYPT_ROUNDS = 12
+
+
+def _default_origins() -> list[str]:
+    """Render tells each service its own address, so no one has to type it."""
+    return [os.environ.get("RENDER_EXTERNAL_URL") or "https://localhost:5173"]
 
 
 class Settings(BaseSettings):
@@ -22,6 +29,8 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",
+        # A rejected value could be the secret key or a database password.
+        hide_input_in_errors=True,
     )
 
     APP_NAME: str = "Parley"
@@ -44,10 +53,17 @@ class Settings(BaseSettings):
     REFRESH_REUSE_GRACE_SECONDS: int = 10
 
     FRONTEND_URL: str = "http://localhost:5173"
-    ALLOWED_ORIGINS: list[str] = Field(
-        default_factory=lambda: ["https://localhost:5173"]
-    )
+    ALLOWED_ORIGINS: list[str] = Field(default_factory=_default_origins)
     COOKIE_SECURE: bool = True
+
+    # The built web app (frontend/dist). When set, the server hands it out, so
+    # pages and API share one origin. Unset means API only.
+    FRONTEND_DIST: Path | None = None
+
+    # The header in which the hosting proxy passes on the visitor's address.
+    # Set it only when that proxy overwrites the header on every request:
+    # otherwise a caller can invent addresses and dodge the sign-in limit.
+    CLIENT_IP_HEADER: str | None = None
 
     AUTH_RATE_LIMIT_ATTEMPTS: int = 10
     AUTH_RATE_LIMIT_WINDOW_SECONDS: int = 60
@@ -77,6 +93,12 @@ class Settings(BaseSettings):
     def validate_database_url(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("DATABASE_URL must be a non-empty connection string.")
+        if "-pooler." in value:
+            raise ValueError(
+                "DATABASE_URL points at Neon's connection pooler, which breaks "
+                "asyncpg's prepared statements. Copy the connection string "
+                "again with \"Connection pooling\" turned off."
+            )
         return value
 
     @field_validator("APP_ENV")

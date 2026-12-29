@@ -1,17 +1,47 @@
+import asyncio
 import base64
 import secrets
 from pathlib import Path
 from uuid import uuid4
 
 import jwt
+from sqlalchemy import select
+from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.core.security import NATIVE_ACCESS_TOKEN_TYPE, create_access_token
+from app.db.database import Base, build_engine
 
 TEST_ORIGIN = "https://testserver"
 NATIVE_AUTH = "/api/v1/auth/native"
 TEST_COOKIE_DOMAIN = "testserver.local"
 TEST_DB = Path(__file__).parent / ".pytest-parley.db"
+
+
+def run_statement(statement) -> list[dict]:
+    """Run one statement straight against the test database, past the API."""
+
+    async def run() -> list[dict]:
+        engine = build_engine(settings.DATABASE_URL, poolclass=NullPool)
+        async with engine.begin() as connection:
+            result = await connection.execute(statement)
+            if not result.returns_rows:
+                return []
+            return [dict(row) for row in result.mappings()]
+
+    return asyncio.run(run())
+
+
+def stored_bytes() -> bytes:
+    """Everything the database holds: the raw file, or every value of every row."""
+    if settings.DATABASE_URL.startswith("sqlite"):
+        return TEST_DB.read_bytes()
+    return b"\n".join(
+        value if isinstance(value, bytes) else str(value).encode("utf-8")
+        for table in Base.metadata.sorted_tables
+        for row in run_statement(select(table))
+        for value in row.values()
+    )
 
 
 def b64(data: bytes) -> str:

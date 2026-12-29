@@ -5,12 +5,12 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from support import (
-    TEST_DB,
     auth_cookies,
     auth_headers,
     b64,
     message_payload,
     register,
+    stored_bytes,
     use_auth,
 )
 
@@ -425,7 +425,7 @@ def test_database_never_stores_raw_password_or_auth_secret(client) -> None:
     sent_response = _send(client, bob["username"], marker=ciphertext_marker)
     assert sent_response.status_code == 201
 
-    database_bytes = TEST_DB.read_bytes()
+    database_bytes = stored_bytes()
 
     # The password never reaches the server at all, and the server only stores
     # a bcrypt hash of the base64 authSecret text, never the text or raw bytes.
