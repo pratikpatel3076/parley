@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -241,5 +242,69 @@ describe('ChatScreen', () => {
       ),
     ).toBeInTheDocument()
     expect(engine.openConversation).not.toHaveBeenCalled()
+  })
+
+  describe('on a phone, where one pane shows at a time', () => {
+    // Below the md breakpoint "hidden" removes a pane; "md:flex" and
+    // "md:block" bring it back beside the other one.
+    const listPane = () => screen.getByTestId('list-pane')
+    const chatPane = () => screen.getByTestId('chat-pane')
+
+    function expectShown(pane: HTMLElement, other: HTMLElement): void {
+      expect(pane).not.toHaveClass('hidden')
+      expect(other).toHaveClass('hidden')
+    }
+
+    it('starts on the conversation list', () => {
+      setConversations(conversation('bob'))
+      render(<ChatScreen username={USERNAME} />)
+
+      expectShown(listPane(), chatPane())
+    })
+
+    it('opens the chosen conversation and comes back', async () => {
+      setConversations(conversation('bob'), conversation('carol'))
+      render(<ChatScreen username={USERNAME} />)
+
+      fireEvent.click(screen.getByRole('button', { name: /carol/ }))
+      expectShown(chatPane(), listPane())
+      expect(screen.getByRole('heading', { name: 'carol' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back to conversations' }))
+      await waitFor(() => expectShown(listPane(), chatPane()))
+    })
+
+    it("uses the phone's own back button to return to the list", async () => {
+      setConversations(conversation('bob'))
+      render(<ChatScreen username={USERNAME} />)
+      fireEvent.click(screen.getByRole('button', { name: /bob/ }))
+      expectShown(chatPane(), listPane())
+
+      window.history.back()
+
+      await waitFor(() => expectShown(listPane(), chatPane()))
+    })
+
+    it('shows a conversation opened by username', async () => {
+      engine.openConversation.mockImplementation(async (peer: string) => {
+        setConversations(conversation(peer))
+      })
+      render(<ChatScreen username={USERNAME} />)
+
+      fireEvent.change(screen.getByLabelText('Open a conversation'), {
+        target: { value: 'dave' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+
+      await waitFor(() => expectShown(chatPane(), listPane()))
+    })
+
+    it('stays on the list when a message arrives', () => {
+      render(<ChatScreen username={USERNAME} />)
+
+      act(() => setConversations(conversation('bob')))
+
+      expectShown(listPane(), chatPane())
+    })
   })
 })

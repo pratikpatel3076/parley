@@ -20,6 +20,8 @@ export function ChatScreen({ username }: ChatScreenProps) {
   const lastSyncError = useMessagingStore((state) => state.lastSyncError)
 
   const [selected, setSelected] = useState<string | null>(null)
+  // Phones show one pane at a time. Wider screens show both and ignore this.
+  const [chatOpen, setChatOpen] = useState(false)
   const [peerInput, setPeerInput] = useState('')
   const [newError, setNewError] = useState<string | null>(null)
   const [signingOut, setSigningOut] = useState(false)
@@ -40,6 +42,22 @@ export function ChatScreen({ username }: ChatScreenProps) {
       setSelected(first.peer)
     }
   }, [conversations, selected])
+
+  // The phone's back button should return to the list, not leave the app: that
+  // locks the session. So an open conversation is one step in the history.
+  useEffect(() => {
+    const showList = () => setChatOpen(false)
+    window.addEventListener('popstate', showList)
+    return () => window.removeEventListener('popstate', showList)
+  }, [])
+
+  function showConversation(peer: string): void {
+    setSelected(peer)
+    if (!chatOpen) {
+      window.history.pushState(null, '')
+      setChatOpen(true)
+    }
+  }
 
   const conversation =
     selected === null ? undefined : conversations[selected]
@@ -70,7 +88,7 @@ export function ChatScreen({ username }: ChatScreenProps) {
       )
       return
     }
-    setSelected(peer)
+    showConversation(peer)
     setPeerInput('')
   }
 
@@ -91,8 +109,13 @@ export function ChatScreen({ username }: ChatScreenProps) {
   }
 
   return (
-    <main className="flex min-h-screen flex-col bg-slate-950 text-slate-100 md:flex-row">
-      <aside className="flex w-full shrink-0 flex-col border-b border-slate-800 bg-slate-950 md:h-screen md:w-80 md:border-b-0 md:border-r">
+    <main className="flex h-dvh bg-slate-950 text-slate-100">
+      <aside
+        data-testid="list-pane"
+        className={`${
+          chatOpen ? 'hidden' : 'flex'
+        } w-full shrink-0 flex-col border-slate-800 bg-slate-950 md:flex md:w-80 md:border-r`}
+      >
         <div className="px-4 py-5">
           <p className="text-xs font-medium uppercase tracking-[0.35em] text-slate-500">
             Portfolio project
@@ -126,7 +149,7 @@ export function ChatScreen({ username }: ChatScreenProps) {
               placeholder="username"
               autoComplete="off"
               spellCheck={false}
-              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500"
+              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500 md:text-sm"
             />
             <button
               type="submit"
@@ -149,7 +172,7 @@ export function ChatScreen({ username }: ChatScreenProps) {
           <ConversationList
             conversations={Object.values(conversations)}
             selected={selected}
-            onSelect={setSelected}
+            onSelect={showConversation}
           />
         </nav>
 
@@ -178,7 +201,10 @@ export function ChatScreen({ username }: ChatScreenProps) {
         </div>
       </aside>
 
-      <section className="min-h-0 flex-1 md:h-screen">
+      <section
+        data-testid="chat-pane"
+        className={`${chatOpen ? 'block' : 'hidden'} min-w-0 flex-1 md:block`}
+      >
         {conversation !== undefined ? (
           <ConversationView
             // Remount per peer so a draft or open dialog never follows the
@@ -187,6 +213,7 @@ export function ChatScreen({ username }: ChatScreenProps) {
             conversation={conversation}
             username={username}
             myPublicKey={publicKey ?? ''}
+            onBack={() => window.history.back()}
             onSend={async (body) => {
               await engine.send(conversation.peer, body)
             }}

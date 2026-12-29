@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { WrappedKey } from './keys'
+
 function openRequest(
   failingHandler: 'onerror' | 'onblocked',
 ): IDBOpenDBRequest {
@@ -123,5 +125,37 @@ describe('storage failure mapping', () => {
     const { loadIdentity } = await import('./storage')
 
     await expect(loadIdentity('alice')).rejects.toBeInstanceOf(StorageError)
+  })
+})
+
+describe('keeping the private key', () => {
+  const identity = {
+    username: 'alice',
+    publicKey: 'key',
+    wrapped: {} as WrappedKey,
+  }
+
+  it('asks the browser not to evict it, without waiting for the answer', async () => {
+    // Firefox asks the user, who may never answer.
+    const persist = vi.fn(() => new Promise<boolean>(() => {}))
+    vi.stubGlobal('navigator', { storage: { persist } })
+    const { loadIdentity, saveIdentity } = await import('./storage')
+
+    await saveIdentity(identity)
+
+    expect(persist).toHaveBeenCalledTimes(1)
+    expect(await loadIdentity('alice')).toEqual(identity)
+  })
+
+  it.each([
+    ['refuses', { storage: { persist: () => Promise.reject(new Error('no')) } }],
+    ['cannot', {}],
+  ])('still saves it when the browser %s', async (_, navigator) => {
+    vi.stubGlobal('navigator', navigator)
+    const { loadIdentity, saveIdentity } = await import('./storage')
+
+    await saveIdentity(identity)
+
+    expect(await loadIdentity('alice')).toEqual(identity)
   })
 })

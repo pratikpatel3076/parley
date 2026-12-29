@@ -100,7 +100,7 @@ export function Composer({
           rows={2}
           disabled={disabled}
           placeholder={disabled ? 'Sending is blocked' : 'Write a message'}
-          className="min-h-12 flex-1 resize-y rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 disabled:cursor-not-allowed disabled:opacity-60"
+          className="min-h-12 flex-1 resize-y rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500 disabled:cursor-not-allowed disabled:opacity-60 md:text-sm"
         />
         <button
           type="submit"
@@ -111,7 +111,9 @@ export function Composer({
         </button>
       </div>
       <div className="mt-1 flex items-center justify-between gap-3 text-xs text-slate-500">
-        <span>Enter sends, Shift+Enter adds a line.</span>
+        <span className="hidden md:inline">
+          Enter sends, Shift+Enter adds a line.
+        </span>
         <span className={tooLong ? 'text-rose-400' : undefined}>
           {byteLength.toLocaleString()} /{' '}
           {MAX_PLAINTEXT_BYTES.toLocaleString()} bytes

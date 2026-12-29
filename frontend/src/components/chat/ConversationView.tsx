@@ -18,6 +18,7 @@ interface ConversationViewProps {
   conversation: Conversation
   username: string
   myPublicKey: string
+  onBack: () => void
   onSend: (body: string) => Promise<void>
   onRetry: (clientMessageId: string) => Promise<void>
   onAcknowledgeKeyChange: () => Promise<void>
@@ -128,6 +129,7 @@ export function ConversationView({
   conversation,
   username,
   myPublicKey,
+  onBack,
   onSend,
   onRetry,
   onAcknowledgeKeyChange,
@@ -177,11 +179,21 @@ export function ConversationView({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="border-b border-slate-800 px-5 py-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-lg font-semibold tracking-tight">
+        <div className="flex items-center gap-2 md:items-baseline md:justify-between">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back to conversations"
+            className="-ml-3 flex size-11 shrink-0 items-center justify-center text-2xl text-slate-300 md:hidden"
+          >
+            <span aria-hidden="true">←</span>
+          </button>
+          <h2 className="min-w-0 truncate text-lg font-semibold tracking-tight">
             {conversation.peer}
           </h2>
-          <p className="text-xs text-slate-500">Signed in as {username}</p>
+          <p className="hidden text-xs text-slate-500 md:block">
+            Signed in as {username}
+          </p>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <span
@@ -244,29 +256,30 @@ export function ConversationView({
         </p>
       ) : null}
 
-      <ol
-        aria-label="Messages"
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4"
-      >
-        {conversation.items.length === 0 ? (
-          <li className="py-10 text-center text-sm text-slate-500">
-            No messages yet. Say hello.
-          </li>
-        ) : (
-          conversation.items.map((item: ChatItem) =>
-            item.kind === 'message' ? (
-              <MessageRow
-                key={item.id}
-                message={item}
-                retrying={retrying === item.clientMessageId}
-                onRetry={retry}
-              />
-            ) : (
-              <ErrorRow key={item.id} error={item} />
-            ),
-          )
-        )}
-      </ol>
+      {/* A reversed column starts at its end and stays there as messages
+          arrive, but keeps its place while someone reads back. */}
+      <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto">
+        <ol aria-label="Messages" className="mb-auto space-y-3 px-4 py-4">
+          {conversation.items.length === 0 ? (
+            <li className="py-10 text-center text-sm text-slate-500">
+              No messages yet. Say hello.
+            </li>
+          ) : (
+            conversation.items.map((item: ChatItem) =>
+              item.kind === 'message' ? (
+                <MessageRow
+                  key={item.id}
+                  message={item}
+                  retrying={retrying === item.clientMessageId}
+                  onRetry={retry}
+                />
+              ) : (
+                <ErrorRow key={item.id} error={item} />
+              ),
+            )
+          )}
+        </ol>
+      </div>
 
       <Composer
         disabled={blocked}

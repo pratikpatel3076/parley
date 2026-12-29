@@ -153,6 +153,10 @@ export async function saveIdentity(identity: StoredIdentity): Promise<void> {
     throw new InvalidInputError('wrapped must be an object')
   }
   await write(IDENTITY_STORE, undefined, identity)
+  // This is the only copy of the private key. A browser may delete it when the
+  // device runs low on space unless asked not to. It may refuse, and Firefox
+  // asks the user, so carry on without the answer.
+  void navigator.storage?.persist?.().catch(() => {})
 }
 
 /** Load the wrapped identity for a username, or undefined when absent. */
