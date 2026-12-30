@@ -39,7 +39,7 @@ memory. It is a working MVP, not a hardened product.
 | Multi-device | No | There is one wrapped key per username per browser profile. There is no device sync or device list. |
 | Recovery | No | Losing the password, the browser profile, or the wrapped key loses the identity. There is no reset that restores history. |
 | Metadata visible to the server | Yes | Usernames, public keys, IP addresses, request timing, ciphertext sizes, message timing, and acknowledgement state are visible. |
-| Web delivery caveat | Weak | The app host can serve modified JavaScript that reads the unlocked key, and XSS defeats the key-protection model. A strict CSP and security headers make XSS harder. SRI with pinned builds, reproducible builds, and a native client remain roadmap items. |
+| Web delivery caveat | Weak | The app host can serve modified JavaScript that reads the unlocked key, and XSS defeats the key-protection model. A strict CSP and security headers make XSS harder, but only for a page this server hands out, and not against the host itself. SRI with pinned builds, reproducible builds, and a native client remain roadmap items. |
 
 These are claims about this implementation, not a substitute for review. The
 threat model lists the assumptions and residual risks:
@@ -83,7 +83,8 @@ Health check: <http://localhost:8000/health>
 The dev database is a SQLite file at `backend/parley.db` (relative to the
 directory where `uvicorn` runs). The MVP creates tables with `create_all` and has
 no migrations. If you change the schema or want a clean slate, stop the server,
-delete that file, and restart.
+delete that file, and restart. The server refuses to start on tables an older
+version made, and says which column is missing.
 
 ### Frontend
 
@@ -213,8 +214,9 @@ Known limits:
 - No protection from a malicious app host serving modified JavaScript.
 - Ciphertext sizes leak approximate plaintext sizes.
 - No local message cache; a reload re-fetches and decrypts history.
-- Pagination uses a `(created_at, id)` cursor. `created_at` follows commit order,
-  but moving the clock backwards can hide a message until a reload.
+- An account can send 30 messages a minute and 500 a day, and 500 can wait for
+  someone who has not opened the app. There is no blocking, so a stranger can use
+  up that space.
 - On a phone it is still the web app: no notifications, and messages arrive only
   while it is open.
 
@@ -224,12 +226,10 @@ Roadmap:
 - Argon2id for password derivation.
 - WebSocket delivery with authenticated resume instead of polling.
 - SRI with pinned builds, and reproducible builds.
-- A commit-ordered sequence number as the message cursor instead of
-  `(created_at, id)`.
 - A native client to remove the web-delivery caveat. The server side of native
   sign-in is in place ([docs/PROTOCOL.md](docs/PROTOCOL.md), section 5.4).
 - Database migrations instead of `create_all`.
-- Per-user send quotas and abuse controls.
+- Blocking, and other abuse controls beyond the sending limits.
 - Key history across key changes so older sent rows remain readable.
 - Multi-device support and an explicit recovery design, if either is added.
 
@@ -240,7 +240,7 @@ Roadmap:
 | Frontend | Vite, React, TypeScript, Tailwind CSS, Zustand |
 | Frontend tests | Vitest, Testing Library, jsdom |
 | Backend | FastAPI, Python 3.13, SQLAlchemy async |
-| Database | SQLite in development, PostgreSQL (`asyncpg`) when hosted |
+| Database | SQLite in development, PostgreSQL (`asyncpg`) when hosted; CI runs the backend suite on both |
 | Backend tests | pytest, httpx2 `TestClient` and `AsyncClient` |
 | Crypto | libsodium-wrappers for messaging; Web Crypto PBKDF2 + AES-256-GCM for private-key wrapping |
 | Transport | REST + polling |

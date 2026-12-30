@@ -154,6 +154,11 @@ function isRetryable(error: unknown): boolean {
   )
 }
 
+/** Whether the same payload can still be accepted when it is sent later. */
+function canSendLater(error: unknown): boolean {
+  return isRetryable(error) || (error instanceof ApiError && error.status === 429)
+}
+
 function describeError(error: unknown): string {
   if (error instanceof Error && error.message.length > 0) {
     return error.message
@@ -1025,8 +1030,8 @@ export class MessageEngine {
           failure: describeError(error),
         },
       )
-      if (!isRetryable(error)) {
-        // A 4xx (including 409) cannot succeed by replaying the payload.
+      if (!canSendLater(error)) {
+        // Any other 4xx (including 409) cannot succeed by replaying the payload.
         this.pendingSends.delete(payload.clientMessageId)
       }
     }

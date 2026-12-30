@@ -661,9 +661,10 @@ Server behavior:
 5. Decode and validate `ciphertext` is valid base64 and at most 65,536 bytes
    (64 KiB) decoded. The server does not enforce a minimum, does not inspect the
    authenticator, and never parses the body. Reject invalid base64.
-6. Insert `client_message_id`, `nonce`, `ciphertext`, and `client_ts` as opaque
+6. Refuse the send with `429` if it is over a limit (below).
+7. Insert `client_message_id`, `nonce`, `ciphertext`, and `client_ts` as opaque
    data, with a unique constraint on `(sender_id, client_message_id)`.
-7. Return `201` on the first successful send:
+8. Return `201` on the first successful send:
 
 ```json
 {
@@ -684,13 +685,30 @@ Idempotent retry:
 - Different senders may reuse the same `client_message_id`; the uniqueness rule
   is scoped to the sender.
 
+Limits:
+
+| Limit | Default | Setting | `Retry-After` |
+|---|---|---|---|
+| Sends per account in 60 seconds | 30 | `MAX_SENDS_PER_MINUTE` | Yes |
+| Sends per account in 24 hours | 500 | `MAX_SENDS_PER_DAY` | Yes |
+| Messages waiting for one recipient | 500 | `MAX_UNDELIVERED_MESSAGES` | No |
+
+- A refused send stores nothing. The same payload can be sent again later.
+- `detail` says which limit was reached, in words a user can read.
+- An idempotent retry of a stored message returns `200` even at a limit.
+- The windows slide, and are counted from stored messages, so a restart does not
+  reset them. Every server process shares them.
+- A message is waiting until its recipient asks for the inbox page after it
+  (section 8.3). Acknowledgements do not count, because a client never
+  acknowledges a message it cannot decrypt: a stranger could otherwise close an
+  inbox for good with junk.
+
 The server never receives a plaintext length field, a subject, a preview, or a
 message type. The ciphertext length implies an approximate plaintext length.
 
 ### 8.3 `GET /api/v1/messages/inbox?after=<cursor>`
 
-Returns messages addressed to the current user, ordered by ascending
-`(created_at, id)`:
+Returns messages addressed to the current user, in the order they were stored:
 
 ```json
 {
@@ -714,18 +732,29 @@ Returns messages addressed to the current user, ordered by ascending
 The page size is fixed at 100. `after` is the opaque `next_cursor` from the
 previous page; omit it for the first poll. The server returns only messages where
 the current user is the recipient. `next_cursor` is always a usable cursor: for a
-non-empty page it is the `(created_at, id)` cursor of the last returned message,
-and for an empty page it echoes the supplied `after` value (or `null` when the
-poll started without one). A client must therefore never move its stored cursor
-backwards, and must not overwrite a stored non-null cursor with `null`.
+non-empty page it names the last returned message, and for an empty page it
+echoes the supplied `after` value (or `null` when the poll started without one). A
+client must therefore never move its stored cursor backwards, and must not
+overwrite a stored non-null cursor with `null`.
 
-**Delivery ordering.** The cursor is `(created_at, id)`, so messages must commit
-in `created_at` order. The server takes `created_at` while holding a lock that
-one send at a time can hold until its commit: SQLite's write lock, or on
-PostgreSQL a transaction-level advisory lock, with the time read from the
-database's own clock. A clock that is moved backwards can still hide a message
-until the next full sync (a reload). A commit-ordered sequence number as the
-cursor would remove that limit.
+A malformed cursor returns `400`. A cursor that names no message in this mailbox,
+for example because the message was deleted, starts again from the beginning; the
+client deduplicates.
+
+Asking for the page after a message also tells the server that everything up to
+it arrived. That is what makes room in a full inbox (section 8.2).
+
+**Delivery ordering.** Every message gets a number, `seq`, that only grows, and
+pages follow it. One send at a time holds a lock from before it takes its number
+until it commits: SQLite's write lock, or a transaction-level advisory lock on
+PostgreSQL. Numbers therefore become visible in order, and a reader can never move
+past a message that is still being stored. `created_at` is only for display, so a
+clock that is moved backwards cannot hide a message.
+
+`seq` is never sent to a client. It counts every message on the server, so it
+would show each user how much the others are writing. The cursor is the `id` of
+the last returned message, and the server looks up its number in the reader's own
+mailbox.
 
 Client behavior:
 
@@ -748,11 +777,10 @@ Client behavior:
 
 ### 8.4 `GET /api/v1/messages/sent?after=<cursor>`
 
-Returns messages sent by the current user, in the same shape, ordered by
-ascending `(created_at, id)`. Both inbox and sent responses include the
-`client_message_id`. This lets the sender decrypt their own history after a
-reload using the locally stored recipient public key. The server does not return
-plaintext or the recipient's private data.
+Returns messages sent by the current user, in the same shape and order. Both
+inbox and sent responses include the `client_message_id`. This lets the sender
+decrypt their own history after a reload using the locally stored recipient
+public key. The server does not return plaintext or the recipient's private data.
 
 ### 8.5 `POST /api/v1/messages/{id}/ack`
 
@@ -823,6 +851,7 @@ users
   username            text unique, lowercase ASCII
   auth_hash           bcrypt hash of the base64 text of authSecret
   public_key          bytea(32)
+  inbox_fetched_seq   bigint (newest messages.seq the user's app has fetched)
   created_at          timestamptz
 
 sessions
@@ -836,7 +865,8 @@ sessions
   rotated_at          timestamptz null
 
 messages
-  id                  uuid primary key
+  seq                 bigint primary key, assigned by the database
+  id                  uuid unique
   sender_id           uuid references users
   client_message_id   uuidv4
   recipient_id        uuid references users
@@ -846,23 +876,30 @@ messages
   created_at          timestamptz
   acked_at            timestamptz null
   unique (sender_id, client_message_id)
-  index (recipient_id, created_at, id)
-  index (sender_id, created_at, id)
+  index (recipient_id, seq)
+  index (sender_id, seq)
 ```
 
 There is no auth-salt column: the auth salt is public and derived from the
-username. There is no `seq` column; pagination uses the opaque
-`(created_at, id)` cursor. There is no table for private keys,
-wrapped keys, recovery bundles, contact pins, safety numbers, message plaintext,
-or message previews. The server does not store `authSecret` after hashing it, and
-must not log it.
+username. There is no table for private keys, wrapped keys, recovery bundles,
+contact pins, safety numbers, message plaintext, or message previews. The server
+does not store `authSecret` after hashing it, and must not log it.
 
-The MVP creates the schema with `Base.metadata.create_all` at startup. Migrations
-are deferred until the first schema change; this is not a production migration
-strategy. Because `create_all` only creates missing tables and never alters an
-existing one, a development SQLite database created before the session-state
-change must be deleted and recreated. It will not gain the `revoked_reason` or
-`rotated_at` columns automatically.
+The MVP creates the schema with `Base.metadata.create_all` at startup, which
+creates missing tables and never alters an existing one. There are no migrations.
+If a table lacks a column this version needs, the server refuses to start and
+names it; that database must be recreated (`docs/DEPLOY.md`, "Starting over").
+Real accounts need reviewed migrations before the schema changes again.
+
+**Supported databases.** SQLite, for development, and PostgreSQL, for hosting. CI
+runs the whole backend suite on both, including concurrent refresh, concurrent
+sends, the limits, and pagination while others are sending. They differ in:
+
+| | SQLite | PostgreSQL |
+|---|---|---|
+| One send at a time | `BEGIN IMMEDIATE` takes the only write lock | Advisory lock; other writes continue |
+| A busy database | Waits up to 5 seconds, then the request fails | Waits for the lock |
+| Connection | A local file | TLS with a verified certificate, checked before each use |
 
 Operational requirements:
 
@@ -974,7 +1011,7 @@ Before claiming the design works:
 - **Argon2id via libsodium** for password-based derivation, replacing Web Crypto
   PBKDF2 once browser support and deployment constraints allow it. Argon2id is
   memory-hard; PBKDF2 at 600,000 iterations is the current interoperable choice.
-- A shared, cross-process rate limiter.
+- A shared, cross-process limiter for registration and login.
 - Reviewed database migrations.
 - A locally re-wrapped private key plus new `authSecret` for password changes,
   as one atomic client-driven operation.
@@ -993,9 +1030,9 @@ above. They are explicit because the code must not claim more than it does.
 - **HTTP status codes.** FastAPI returns `422` for schema/validation failures
   where the design text says `400`. Authentication failures remain `401`, and
   authorization or Origin failures remain `403`.
-- **Opaque cursor, fixed page size.** Pagination uses an opaque base64url cursor
-  over `(created_at, id)` and always returns at most 100 rows. There is no `seq`
-  column and no `limit` query parameter.
+- **Opaque cursor, fixed page size.** Clients treat the cursor as opaque
+  (section 8.3). A page has at most 100 rows, and there is no `limit` query
+  parameter.
 - **Idempotent send.** `POST /api/v1/messages` requires `client_message_id` and
   enforces uniqueness on `(sender_id, client_message_id)`, as described in
   section 8.2. Identical retries return the original message with `200`;
@@ -1011,14 +1048,16 @@ above. They are explicit because the code must not claim more than it does.
   register/login and the public-key endpoint.
 - **In-process rate limiter.** Registration and login limits live in one worker
   process, reset on restart, and are not shared across processes. This matches
-  the design note in section 10 and is not a distributed guarantee.
+  the design note in section 10 and is not a distributed guarantee. The sending
+  limits (section 8.2) are counted in the database and have none of these gaps.
 - **Refresh reuse handling.** Refresh rotation marks the old session revoked and
   creates a new row. Only a `rotated` token replayed after
   `REFRESH_REUSE_GRACE_SECONDS` is treated as theft and revokes every session for
   that user before returning `401`; other revoked, expired, or unknown tokens get
   `401` without touching other sessions. The full rules are in section 5.3.
-- **Timestamps.** `client_ts` is normalized to UTC when stored; message ordering
-  uses the server's `created_at`, never `client_ts`.
+- **Timestamps.** `client_ts` is normalized to UTC when stored. Delivery follows
+  `seq`; the client sorts what it shows by the server's `created_at`, never by
+  `client_ts`.
 - **No local message cache.** Decrypted messages, cursors, and pending send
   payloads live only in memory. A reload or re-login re-fetches and decrypts the
   server's history. There is no IndexedDB, localStorage, sessionStorage, cookie,
@@ -1027,10 +1066,6 @@ above. They are explicit because the code must not claim more than it does.
   and never replaces a non-null cursor with `null`. The backend echoes the input
   cursor on an empty page and returns the last item's cursor on a non-empty page,
   so reaching the end does not reset the next poll to the start of history.
-- **A clock change can hide a row until reload.** Pagination uses a
-  `(created_at, id)` cursor, and `created_at` follows commit order. If
-  the server clock is moved backwards, a new row can sort before the stored
-  cursor and stay hidden until the next full sync (a reload).
 - **Sent history uses the current pin.** The client does not persist the
   recipient public key that was used for each sent message. After a key change is
   acknowledged, older sent rows encrypted to the previous key cannot be
@@ -1039,8 +1074,9 @@ above. They are explicit because the code must not claim more than it does.
 - **Retry budget.** A send makes the initial attempt plus up to three automatic
   retries for network errors and `5xx` responses, with 500 ms, 1 s, and 2 s
   delays, then leaves a failed row with a manual Retry action while the in-memory
-  payload exists. Acknowledgements retry twice (500 ms, 1 s) for the same
-  retryable errors; `4xx` responses are not retried.
+  payload exists. A send refused by a limit (`429`) is not retried automatically,
+  but keeps its payload and the Retry action. Acknowledgements retry twice
+  (500 ms, 1 s) for the same retryable errors; `4xx` responses are not retried.
 - **Key-change acknowledgement re-syncs history.** Accepting a new peer key
   replaces the pin, clears the block, resets both in-memory cursors, and runs a
   sync so previously hidden rows can be decrypted with the accepted key. Rows

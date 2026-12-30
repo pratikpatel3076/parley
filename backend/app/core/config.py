@@ -69,6 +69,12 @@ class Settings(BaseSettings):
     AUTH_RATE_LIMIT_WINDOW_SECONDS: int = 60
     MAX_CIPHERTEXT_BYTES: int = 65_536
 
+    # Counted in the database, so a restart does not reset them.
+    MAX_SENDS_PER_MINUTE: int = Field(default=30, ge=1)
+    MAX_SENDS_PER_DAY: int = Field(default=500, ge=1)
+    # How many messages may wait for someone whose app has not fetched them.
+    MAX_UNDELIVERED_MESSAGES: int = Field(default=500, ge=1)
+
     @field_validator("SECRET_KEY")
     @classmethod
     def validate_secret_key(cls, value: str) -> str:

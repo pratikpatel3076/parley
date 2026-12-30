@@ -1,15 +1,21 @@
 import base64
+from datetime import timedelta
 from uuid import uuid1, uuid4
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.security import utcnow
+from app.models import Message
 from support import (
     auth_cookies,
     auth_headers,
     b64,
     message_payload,
     register,
+    run_statement,
     stored_bytes,
     use_auth,
 )
@@ -201,7 +207,8 @@ def test_recipient_must_exist_and_differ_from_sender(client) -> None:
     assert self_send.status_code == 400
 
 
-def test_cursor_pagination_returns_100_per_page(client) -> None:
+def test_cursor_pagination_returns_100_per_page(client, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "MAX_SENDS_PER_MINUTE", 1000)
     alice = _register(client)
     bob = _register(client)
     _as(client, alice)
@@ -235,6 +242,63 @@ def test_cursor_pagination_returns_100_per_page(client) -> None:
     assert exhausted.status_code == 200
     assert exhausted.json()["messages"] == []
     assert exhausted.json()["next_cursor"] == second_body["next_cursor"]
+
+
+def _inbox(client, reader, after: str | None = None) -> dict:
+    _as(client, reader)
+    page = client.get(
+        "/api/v1/messages/inbox", params={"after": after} if after else {}
+    )
+    assert page.status_code == 200
+    return page.json()
+
+
+def test_a_message_sent_after_the_clock_moved_back_is_still_shown(client) -> None:
+    alice = _register(client)
+    bob = _register(client)
+    _as(client, alice)
+    early = _send(client, bob["username"]).json()["id"]
+    cursor = _inbox(client, bob)["next_cursor"]
+
+    _as(client, alice)
+    late = _send(client, bob["username"]).json()["id"]
+    run_statement(
+        update(Message)
+        .where(Message.id == late)
+        .values(created_at=utcnow() - timedelta(days=1))
+    )
+
+    page = _inbox(client, bob, cursor)
+    assert [message["id"] for message in page["messages"]] == [late]
+    # Pages follow the order of storing, or a long history would lose some.
+    everything = _inbox(client, bob)["messages"]
+    assert [message["id"] for message in everything] == [early, late]
+
+
+def test_the_cursor_does_not_reveal_how_busy_the_server_is(client) -> None:
+    alice = _register(client)
+    bob = _register(client)
+    _as(client, alice)
+    sent = _send(client, bob["username"]).json()["id"]
+
+    # A running number would tell every user how many messages others sent.
+    page = _inbox(client, bob)
+    assert page["next_cursor"] == sent
+    assert "seq" not in page["messages"][0]
+
+
+def test_a_cursor_that_is_not_yours_starts_from_the_beginning(client) -> None:
+    alice = _register(client)
+    bob = _register(client)
+    carol = _register(client)
+    _as(client, alice)
+    for_carol = _send(client, carol["username"]).json()["id"]
+    for_bob = _send(client, bob["username"]).json()["id"]
+
+    # The same happens when the message a cursor names has been deleted.
+    for cursor in (for_bob, str(uuid4())):
+        page = _inbox(client, carol, cursor)
+        assert [message["id"] for message in page["messages"]] == [for_carol]
 
 
 def test_invalid_cursor_rejected(client) -> None:
@@ -445,7 +509,7 @@ def test_concurrent_duplicate_send_returns_the_original(client, monkeypatch) -> 
     assert first.status_code == 201
 
     # Hide the existing row from the first lookup, as when two identical
-    # requests both miss it and one loses on the unique constraint.
+    # requests both miss it and one then waits for the other to finish.
     original = AsyncSession.scalar
     hidden = []
 
@@ -462,7 +526,7 @@ def test_concurrent_duplicate_send_returns_the_original(client, monkeypatch) -> 
     assert retry.json() == first.json()
 
 
-def test_out_of_range_timestamps_are_rejected_not_crashed(client) -> None:
+def test_out_of_range_timestamps_and_old_cursors_are_rejected(client) -> None:
     _register(client)
     bob = _register(client)
 

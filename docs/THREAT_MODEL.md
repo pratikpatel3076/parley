@@ -344,7 +344,9 @@ safe. A strong, unique password remains part of the security contract.
 - **No message padding or traffic-analysis resistance.** Ciphertext sizes leak
   approximate plaintext sizes.
 - **No anonymity.** Usernames and IP addresses are visible to the server.
-- **No spam prevention beyond rate limits.**
+- **No spam prevention beyond rate limits.** The sending limits are per account
+  (`docs/PROTOCOL.md`, section 8.2), so someone with many accounts gets many
+  allowances. There is no blocking.
 - **No password policy enforcement on the server.** The server never sees the
   password; the client enforces zxcvbn score >= 3 before derivation.
 - **No quantum resistance.**
@@ -395,6 +397,11 @@ safe. A strong, unique password remains part of the security contract.
   unsuitable: proxies usually append to what the client sent. Behind a proxy
   with the setting unset, every client shares one bucket and one client could
   exhaust it for others.
+- Anyone who knows a username can fill that person's inbox while they are away:
+  500 waiting messages by default, about 17 minutes of sending from one account.
+  Until the person opens the app, everyone else's messages to them are refused
+  too. The refusal also tells a sender that the inbox has not been fetched
+  lately.
 - The safety number proves both parties see the same two public keys; it does
   not prove the keys belong to the humans the usernames suggest. Verification is
   a local boolean on the pinned contact record. The verification panel computes

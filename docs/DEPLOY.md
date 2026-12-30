@@ -99,6 +99,30 @@ by the browser for that one address. If the address changes, nobody can open
 their account at the new one, even with all the data copied. A custom domain
 avoids this, because it can point at the new service.
 
+## Starting over
+
+Parley cannot upgrade a database that an older version made. When a new version
+needs different tables, the server refuses to start and its log says "This
+database was made by an older version of Parley". Render keeps the previous
+version running until a new one starts.
+
+**This deletes every account and message for good.** Do it only while they are
+all test accounts.
+
+1. In Neon, open **SQL Editor** and run:
+
+   ```sql
+   DROP TABLE messages, sessions, users;
+   ```
+
+2. In Render, choose **Manual Deploy > Deploy latest commit**. The server creates
+   the new tables.
+3. In each browser that had an account, clear the site's data. Otherwise it still
+   holds the old keys: it refuses to register the same username again, and warns
+   that your contacts' keys changed.
+
+On your own computer, stop the server and delete `backend/parley.db` instead.
+
 ## Running the image anywhere else
 
 ```bash

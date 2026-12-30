@@ -2,10 +2,12 @@ from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     LargeBinary,
     String,
     UniqueConstraint,
@@ -29,6 +31,11 @@ class User(Base):
     )
     auth_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     public_key: Mapped[bytes] = mapped_column(LargeBinary(32), nullable=False)
+    # The newest inbox message this user's app has fetched (Message.seq).
+    # Messages after it count towards MAX_UNDELIVERED_MESSAGES.
+    inbox_fetched_seq: Mapped[int] = mapped_column(
+        BigInteger, default=0, nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=utcnow, nullable=False
     )
@@ -67,21 +74,24 @@ class Message(Base):
             "client_message_id",
             name="uq_messages_sender_client_message_id",
         ),
-        Index(
-            "ix_messages_recipient_created_id",
-            "recipient_id",
-            "created_at",
-            "id",
-        ),
-        Index(
-            "ix_messages_sender_created_id",
-            "sender_id",
-            "created_at",
-            "id",
-        ),
+        Index("ix_messages_recipient_seq", "recipient_id", "seq"),
+        Index("ix_messages_sender_seq", "sender_id", "seq"),
+        # Never hand out the number of a deleted message again.
+        {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    # The order messages were stored in, which is what readers page through.
+    # Never send it to a client: it counts every message on the server, so it
+    # would show each user how much the others are writing.
+    seq: Mapped[int] = mapped_column(
+        # SQLite numbers rows by itself only in an INTEGER primary key.
+        BigInteger().with_variant(Integer, "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
+    id: Mapped[str] = mapped_column(
+        String(36), unique=True, default=_uuid, nullable=False
+    )
     sender_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )

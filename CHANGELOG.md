@@ -14,7 +14,8 @@ All notable changes to Parley are documented here. Format follows
 - A rejected setting is no longer printed at startup, where it could put a
   database password in the logs.
 - A message sent at the same moment as others is no longer skipped by a reader
-  who is polling.
+  who is polling, and one sent after the server's clock moved back is no longer
+  hidden. Messages are now numbered in the order they are stored.
 - A half-written message no longer follows you into another conversation.
 - Opening a username that does not exist no longer creates an empty
   conversation.
@@ -29,8 +30,19 @@ All notable changes to Parley are documented here. Format follows
   `Cache-Control: no-store` and `nosniff`. The check read the path with the
   root path still on it.
 
+### Changed
+
+- **Existing databases must be recreated.** The new tables cannot be added to an
+  old database, so the server refuses to start on one and says why. See
+  "Starting over" in `docs/DEPLOY.md`.
+
 ### Added
 
+- Sending limits: 30 messages a minute and 500 a day per account, and 500 waiting
+  for someone who has not opened the app. The app says when to try again and
+  keeps the message.
+- A `Permissions-Policy` header that turns off the camera, microphone, location,
+  and other features Parley does not use.
 - Hosting on Render with a Neon database: `Dockerfile`, `render.yaml`, and
   `docs/DEPLOY.md`.
 - PostgreSQL support, with certificate checks always on. CI runs the backend

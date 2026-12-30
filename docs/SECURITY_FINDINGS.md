@@ -441,10 +441,6 @@ walkthrough, limits`) and in `docs/THREAT_MODEL.md`.
 These are known limits of the current implementation, not fixed findings. They
 are also listed in the README and the threat model.
 
-- **Delivery ordering.** Pagination uses a `(created_at, id)` cursor, and
-  `created_at` follows commit order on SQLite and PostgreSQL. Moving the clock
-  backwards can still hide a message until a reload. See `README.md`,
-  "Limitations and roadmap".
 - **Server can drop, delay, or reorder messages.** The client cannot detect a
   message the server withholds or delivers out of order. Replayed messages are
   deduplicated by id, but that does not prove delivery completeness. See
@@ -471,6 +467,11 @@ are also listed in the README and the threat model.
   under the old key unreadable; the client shows an error rather than silently
   dropping them.
 - **Per-process rate limiting.** Registration and login limiting is in process,
-  per worker, and not shared across processes.
+  per worker, and not shared across processes. Sending limits are counted in the
+  database and are shared.
+- **An inbox can be filled while its owner is away.** Sending limits are per
+  account and there is no blocking, so a stranger can use up the space for
+  waiting messages until the owner opens the app. See `docs/THREAT_MODEL.md`,
+  "Residual risks and open questions".
 - **No third-party audit.** Parley is an experimental portfolio project. This
   log and the threat model are not a substitute for an external review.

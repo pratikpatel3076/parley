@@ -817,6 +817,28 @@ describe('sending', () => {
     ).rejects.toBeInstanceOf(InvalidInputError)
   })
 
+  it('keeps a message refused by a limit, so it can be sent later', async () => {
+    const harness = await createHarness()
+    const reason = 'You are sending too fast. Try again in 40 seconds.'
+    harness.server.sendQueue = [new ApiError(429, reason)]
+
+    await harness.engine.start()
+    const clientMessageId = await harness.engine.send(harness.peer, 'hello')
+
+    // Trying again at once would only be refused again.
+    expect(harness.server.sendCalls).toHaveLength(1)
+    const sent = () =>
+      conversation(harness.peer)?.items.find((item) => item.kind === 'message')
+    expect(sent()).toMatchObject({ status: 'failed', failure: reason })
+
+    harness.server.sendQueue = [null]
+    await harness.engine.retry(clientMessageId)
+
+    expect(harness.server.sendCalls).toHaveLength(2)
+    expect(harness.server.sendCalls[1]).toEqual(harness.server.sendCalls[0])
+    expect(sent()).toMatchObject({ status: 'sent' })
+  })
+
   it('marks a 409 as failed without retrying', async () => {
     const harness = await createHarness()
     harness.server.sendQueue = [new ApiError(409, 'conflict')]
