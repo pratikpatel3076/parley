@@ -37,6 +37,21 @@ BROWSER_PROTECTIONS = {
         )
     ),
     "Cross-Origin-Opener-Policy": "same-origin",
+    # Parley uses none of these, so no script on the page may ask for them.
+    "Permissions-Policy": ", ".join(
+        f"{feature}=()"
+        for feature in (
+            "accelerometer",
+            "camera",
+            "display-capture",
+            "geolocation",
+            "gyroscope",
+            "magnetometer",
+            "microphone",
+            "payment",
+            "usb",
+        )
+    ),
     "Referrer-Policy": "no-referrer",
     "Strict-Transport-Security": "max-age=31536000",
     "X-Content-Type-Options": "nosniff",

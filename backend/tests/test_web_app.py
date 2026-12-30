@@ -110,6 +110,8 @@ def test_every_response_carries_the_browser_protections(site, path: str) -> None
     assert headers["x-frame-options"] == "DENY"
     assert headers["referrer-policy"] == "no-referrer"
     assert headers["strict-transport-security"] == "max-age=31536000"
+    for feature in ("camera", "geolocation", "microphone"):
+        assert f"{feature}=()" in headers["permissions-policy"]
 
 
 def test_a_rejected_origin_carries_them_too(site) -> None:

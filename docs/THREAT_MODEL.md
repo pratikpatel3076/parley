@@ -169,9 +169,11 @@ Everything else is explicitly out of scope or a known limitation.
   page in the same origin** can read the unwrapped key while the vault is open
   and can call the client's crypto functions.
 - **Mitigations:** a strict Content-Security-Policy that runs only files from
-  the app's own origin, no third-party scripts, dependency pinning and review,
-  and treating the client bundle as part of the trusted computing base. The
-  server sends the policy whenever `DEBUG` is off. The interactive API docs load
+  the app's own origin, a Permissions-Policy that turns off the camera,
+  microphone, location, and other features Parley does not use, no third-party
+  scripts, dependency pinning and review, and treating the client bundle as part
+  of the trusted computing base. The server sends both policies whenever `DEBUG`
+  is off. The interactive API docs load
   a script from a public CDN, so they are served only when `DEBUG` is on.
 - **Not provided:** protection from a compromised browser, OS, or extension.
 
@@ -192,6 +194,11 @@ Everything else is explicitly out of scope or a known limitation.
   unlocked key and every password field. The key-protection model does not
   survive script injection. The Content-Security-Policy makes injection harder.
   It is not a defense against the host, which could change or remove it.
+- **The headers protect only what the server itself hands out.** If the web app is
+  hosted somewhere else, such as a static file host, the browser uses that host's
+  headers for the page, and the ones Parley's API sends do nothing for it. That
+  host must then send the same headers (`BROWSER_PROTECTIONS` in
+  `backend/app/main.py`), with the API's address added to `connect-src`.
 - **Roadmap mitigations:** native clients with signed binaries; Subresource
   Integrity plus pinned builds; reproducible builds so a user can verify that a
   deployed bundle matches reviewed source. None of these is implemented. Until
