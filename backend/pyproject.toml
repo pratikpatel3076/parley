@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Parley backend scaffold: FastAPI and async SQLAlchemy"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-  "fastapi==0.168.4",
+  "fastapi==0.170.4",
   "starlette==1.11.2",
   "uvicorn[standard]==0.58.0",
   "sqlalchemy[asyncio]==2.1.10",
@@ -22,7 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-  "httpx2==2.18.2",
+  "httpx2==2.18.4",
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",
 ]
